@@ -244,7 +244,7 @@ def is_gibberish_token(token: str) -> bool:
     """Only plain ASCII words are judged, so other languages and IDs like EMP4521 are never flagged."""
     if not (token.isascii() and token.isalpha()):
         return False
-    if len(token) >= 4 and (len(set(token)) == 1 or any(token in row for row in KEYBOARD_SEQUENCES)):
+    if len(token) >= 3 and (len(set(token)) == 1 or any(token in row for row in KEYBOARD_SEQUENCES)):
         return True
     if len(token) >= 6 and (REPEATING_CHUNK.fullmatch(token) or not any(c in VOWELS for c in token)):
         return True
