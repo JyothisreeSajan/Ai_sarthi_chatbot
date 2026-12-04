@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+redis
+qdrant-client
+fastembed
+sentence-transformers
+google-genai
+pandas
+openpyxl
+python-dotenv
+streamlit
+requests
