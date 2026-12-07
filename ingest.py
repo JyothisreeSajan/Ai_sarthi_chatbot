@@ -49,7 +49,11 @@ missing = [c for c in [*args.text_cols, *([args.embedding_col] if args.embedding
 if missing:
     raise SystemExit(f"Columns not found: {missing}. Available: {list(df.columns)}")
 df = df.fillna("")
-texts = [" | ".join(f"{c}: {r[c]}" for c in args.text_cols) for _, r in df.iterrows()]
+# Video/PDF chunks only carry course_id; resolve it to the course's name from the Course rows in this file.
+if {"course_id", "identifier", "contentType", "name"} <= set(df.columns):
+    course_names = {r["identifier"]: str(r["name"]).strip() for _, r in df[df["contentType"] == "Course"].iterrows()}
+    df["course_name"] = df["course_id"].map(course_names).fillna("")
+texts =[" | ".join(f"{c}: {r[c]}" for c in args.text_cols) for _, r in df.iterrows()]
 
 qdrant = QdrantClient(url=os.environ["QDRANT_URL"], api_key=os.getenv("QDRANT_API_KEY") or None)
 llm = None if args.embedding_col else genai.Client(
@@ -64,6 +68,8 @@ if not qdrant.collection_exists(COLLECTION):
         vectors_config={"dense": models.VectorParams(size=DIM, distance=models.Distance.COSINE)},
         sparse_vectors_config={"sparse": models.SparseVectorParams(modifier=models.Modifier.IDF)},
     )
+    # metadata filters (see main.py build_filter) run inside Qdrant; index the filtered field
+    qdrant.create_payload_index(COLLECTION, "language", models.PayloadSchemaType.KEYWORD)
 
 for i in range(0, len(texts), BATCH):
     chunk = texts[i:i + BATCH]
