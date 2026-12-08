@@ -1,7 +1,7 @@
 """Streamlit frontend for testing the RAG chatbot POC.
 
-Run the backend first:   uvicorn main:app --reload
-Then run this:           streamlit run app.py
+Run the backend first:   python main.py   (or: uvicorn main:app --reload)
+Then run this:           streamlit run frontend/app.py
 """
 import os
 import uuid

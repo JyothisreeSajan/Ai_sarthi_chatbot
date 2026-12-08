@@ -1,13 +1,13 @@
 """Route detection tests for the five categories. Cases marked #N come from the spec's section 12.
 
 Only English and romanised regional text is covered; native scripts are out of scope for now.
-Run: python -m unittest test_route_detection   (pytest also works)
+Run from the project root: python -m unittest discover -s tests -t .   (pytest also works)
 """
 import unittest
 from collections import Counter
 
-import route_detection as rd
-from route_detection import DEFAULT_RESPONSE, detect_route
+from rag_chatbot.detection import route as rd
+from rag_chatbot.detection.route import DEFAULT_RESPONSE, detect_route
 
 CASES = [
     # certificate

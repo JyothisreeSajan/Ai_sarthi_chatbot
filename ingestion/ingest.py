@@ -1,8 +1,8 @@
 """Load a CSV/Excel file into Qdrant with dense + sparse vectors.
 
 Usage:
-  python ingest.py data.csv --text-cols title description [--recreate]
-  python ingest.py data.xlsx --text-cols title description --embedding-col embedding [--recreate]
+  python ingestion/ingest.py data/data.csv --text-cols title description [--recreate]
+  python ingestion/ingest.py data/data.xlsx --text-cols title description --embedding-col embedding [--recreate]
 
 All other columns are stored in the payload. The joined text is stored as payload["text"].
 With --embedding-col, the dense vector is read from that column (pre-computed, e.g. exported
