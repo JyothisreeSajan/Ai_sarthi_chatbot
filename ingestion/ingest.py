@@ -1,12 +1,13 @@
 """Load a CSV/Excel file into Qdrant with dense + sparse vectors.
 
 Usage:
-  python ingestion/ingest.py data/data.csv --text-cols title description [--recreate]
+  python ingestion/ingest.py data/data.csv [--recreate]    # uses DEFAULT_TEXT_COLS + DEFAULT_EMBEDDING_COL
   python ingestion/ingest.py data/data.xlsx --text-cols title description --embedding-col embedding [--recreate]
+  python ingestion/ingest.py data/data.csv --embedding-col ""   # embed the text with Vertex AI instead
 
 All other columns are stored in the payload. The joined text is stored as payload["text"].
-With --embedding-col, the dense vector is read from that column (pre-computed, e.g. exported
-from BigQuery) instead of calling Vertex AI. The BM25 sparse vector is still built locally.
+The dense vector is read from the embedding column (pre-computed, e.g. exported from BigQuery)
+instead of calling Vertex AI. The BM25 sparse vector is built locally from the text columns.
 """
 import argparse
 import hashlib
@@ -24,11 +25,18 @@ load_dotenv()
 COLLECTION = os.environ["COLLECTION_NAME"]
 EMBED_MODEL = os.getenv("EMBED_MODEL", "text-multilingual-embedding-002")
 DIM, BATCH = 768, 32  # keep batch small: Vertex limits texts/tokens per request
+# Defaults for the knowledge-base CSV; override with --text-cols / --embedding-col for other files.
+# Changing the text columns changes the point IDs (hash of the text): re-ingest with --recreate.
+DEFAULT_TEXT_COLS = ["content", "description"]
+DEFAULT_EMBEDDING_COL = "embedding"
 
 ap = argparse.ArgumentParser()
 ap.add_argument("file")
-ap.add_argument("--text-cols", nargs="+", required=True, help="columns joined into the text to embed")
-ap.add_argument("--embedding-col", help="column holding a pre-computed dense embedding (skips Vertex AI)")
+ap.add_argument("--text-cols", nargs="+", default=DEFAULT_TEXT_COLS,
+                help=f"columns joined into the text for the sparse vector and payload['text'] (default: {DEFAULT_TEXT_COLS})")
+ap.add_argument("--embedding-col", default=DEFAULT_EMBEDDING_COL,
+                help=f"column holding a pre-computed dense embedding, skips Vertex AI (default: {DEFAULT_EMBEDDING_COL!r}; "
+                     "pass '' to embed the text with Vertex AI instead)")
 ap.add_argument("--recreate", action="store_true", help="drop and recreate the collection")
 args = ap.parse_args()
 

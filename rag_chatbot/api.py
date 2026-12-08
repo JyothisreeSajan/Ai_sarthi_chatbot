@@ -134,8 +134,10 @@ async def _chat(req: ChatRequest, t: Timings):
     with t.step("retrieve"):  # rollup of dense_embed + sparse_embed + qdrant + rerank
         docs = await retrieval.retrieve(search_query, t, filters)
     t.info["docs_reranked"] = len(docs)
-    # if the filtered search was retried without its filter, don't tell the model it was applied
-    applied = {} if t.info.get("filter_retry") else filters
+    # links that went into the LLM context (chunks without an artifactUrl are skipped)
+    t.info["artifact_urls"] = [u for d in docs if (u := str(d["payload"].get("artifactUrl") or "").strip())]
+    # only tell the model about filters the search really kept (language is dropped on a retry)
+    applied = t.info.get("filters_applied", filters)
     # generate gets the (rewritten) query and no history: the query already carries the context
     answer = await generate(search_query, [], docs, t, applied)
     with t.step("save_turn"):

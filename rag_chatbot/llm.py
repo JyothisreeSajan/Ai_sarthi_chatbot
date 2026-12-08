@@ -10,7 +10,7 @@ from google.genai import types
 
 from rag_chatbot.config import (EMBED_MODEL, FOLLOWUP_PAIRS, GCP_LOCATION, GCP_PROJECT, GEMINI_MODEL,
                                 LLM_RETRIES)
-from rag_chatbot.prompts import (ANSWER_PROMPT, FOLLOWUP_DECISION_PROMPT, KB_LANGUAGES,
+from rag_chatbot.prompts import (ANSWER_PROMPT, FOLLOWUP_DECISION_PROMPT, KB_CONTENT_TYPES, KB_LANGUAGES,
                                  SEARCH_DECISION_PROMPT, fill)
 from rag_chatbot.session_store import format_history
 
@@ -42,16 +42,24 @@ async def dense_embed(text: str) -> list[float]:
 class SearchDecision(NamedTuple):
     search_flag: bool
     response: str                # reply to send when search_flag is False
-    filters: dict                # Qdrant payload filters, e.g. {"language": "Hindi"}; {} when none
+    filters: dict                # Qdrant payload filters, e.g. {"language": "Hindi", "contentType": "Course"}; {} when none
     rewritten_query: str = ""    # query to search and answer with; "" when search_flag is False
     is_follow_up: bool = False
 
 
+def _match_allowed(value: object, allowed: tuple[str, ...]) -> str | None:
+    """The allowed value that `value` equals (ignoring case and spaces), else None."""
+    return next((a for a in allowed if isinstance(value, str) and a.lower() == value.strip().lower()), None)
+
+
 def _clean_filters(raw: object) -> dict:
-    """Keep only filters we support, with values that exist in the data."""
-    lang = raw.get("language") if isinstance(raw, dict) else None
-    match = next((l for l in KB_LANGUAGES if isinstance(lang, str) and l.lower() == lang.strip().lower()), None)
-    return {"language": match} if match else {}
+    """Keep only filters we support, with values that exist in the data. This only validates the LLM's
+    reply; whether a filter applies to the user's message is decided by the decision prompts."""
+    if not isinstance(raw, dict):
+        return {}
+    checked = {"language": _match_allowed(raw.get("language"), KB_LANGUAGES),
+               "contentType": _match_allowed(raw.get("contentType"), KB_CONTENT_TYPES)}
+    return {k: v for k, v in checked.items() if v}
 
 
 def _as_bool(value: object) -> bool:
@@ -112,10 +120,56 @@ async def decide_followup(history: list[dict], query: str) -> SearchDecision:
 
 # ---------- Answer ----------
 def chunk_header(payload: dict) -> str:
-    """Metadata line shown before each chunk: the text itself does not say course/type/language."""
+    """Metadata line shown before each chunk: the text itself does not say course/type/language/link."""
     fields = (("Course", payload.get("course_name")), ("Name", payload.get("name")),
-              ("Type", payload.get("contentType")), ("Language", payload.get("language")))
+              ("Type", payload.get("contentType")), ("Language", payload.get("language")),
+              ("Link", payload.get("artifactUrl")))
     return " | ".join(f"{k}: {str(v).strip()}" for k, v in fields if v and str(v).strip())
+
+
+_MD_LINK = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)")
+_BARE_URL = re.compile(r"https?://[^\s)\]>]+")
+
+
+def _norm(text: object) -> str:
+    return " ".join(str(text or "").lower().split())
+
+
+def enforce_links(answer: str, docs: list[dict]) -> tuple[str, int]:
+    """The model must only use links from the Context, but it can invent one for an item that has none, or
+    put one item's link on another. Remove any link that is not the retrieved artifactUrl of the item it is
+    written for (the item's name stays). Returns the cleaned answer and how many links were removed."""
+    urls: set[str] = set()
+    names: dict[str, set[str]] = {}  # normalised item name -> its artifactUrls ("" when it has none)
+    for d in docs:
+        p = d["payload"]
+        url = str(p.get("artifactUrl") or "").strip()
+        if url:
+            urls.add(url)
+        for key in ("name", "course_name"):
+            if _norm(p.get(key)):
+                names.setdefault(_norm(p[key]), set()).add(url)
+    removed = 0
+
+    def md(m: re.Match) -> str:
+        nonlocal removed
+        text, url = m.group(1), m.group(2).rstrip(".,;")
+        text_n = _norm(text)
+        owners = [u for n, us in names.items() if n in text_n or text_n in n for u in us]
+        # keep only a link the Context has, and (when the text names a known item) that item's own link
+        if url in urls and (not owners or url in owners):
+            return m.group(0)
+        removed += 1
+        return text
+
+    def bare(m: re.Match) -> str:
+        nonlocal removed
+        if m.group(0).rstrip(".,;") in urls:
+            return m.group(0)
+        removed += 1
+        return ""
+
+    return _BARE_URL.sub(bare, _MD_LINK.sub(md, answer)), removed
 
 
 async def generate(query: str, history: list[dict], docs: list[dict], t: "Timings",
@@ -131,5 +185,8 @@ async def generate(query: str, history: list[dict], docs: list[dict], t: "Timing
     t.info["prompt_chars"] = len(prompt)
     with t.step("generate"):
         answer = await gemini(prompt)
+    answer, removed = enforce_links(answer, docs)
+    if removed:
+        t.info["links_removed"] = removed  # links the model wrote that the Context did not support
     t.info["answer_chars"] = len(answer)
     return answer

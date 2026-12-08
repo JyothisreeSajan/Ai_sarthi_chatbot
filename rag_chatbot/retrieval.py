@@ -24,7 +24,7 @@ reranker: CrossEncoder
 def load_models():
     global sparse_model, reranker
     sparse_model = SparseTextEmbedding("Qdrant/bm25")
-    reranker = CrossEncoder(RERANK_MODEL, max_length=RERANK_MAX_LEN)
+    # reranker = CrossEncoder(RERANK_MODEL, max_length=RERANK_MAX_LEN)  # RERANK DISABLED (slow on CPU)
 
 
 def sparse_embed(text: str) -> models.SparseVector:
@@ -50,7 +50,9 @@ async def _hybrid_search(dense: list[float], sparse: models.SparseVector,
         limit=FETCH_K,
         with_payload=True,
     )
-    return [{"id": p.id, "text": p.payload.get("text", ""), "payload": p.payload} for p in res.points]
+    # "score" is Qdrant's RRF score (used while the reranker is disabled)
+    return [{"id": p.id, "text": p.payload.get("text", ""), "payload": p.payload, "score": float(p.score)}
+            for p in res.points]
 
 
 async def retrieve(query: str, t: "Timings", filters: dict | None = None) -> list[dict]:
@@ -58,19 +60,28 @@ async def retrieve(query: str, t: "Timings", filters: dict | None = None) -> lis
         dense = await dense_embed(query)
     with t.step("sparse_embed"):
         sparse = sparse_embed(query)
-    qfilter = build_filter(filters or {})
+    applied = dict(filters or {})
     with t.step("qdrant"):
-        docs = await _hybrid_search(dense, sparse, qfilter)
-        if not docs and qfilter is not None:
-            # Filter matched nothing: retry once without it (embeddings are reused, no extra LLM call).
+        docs = await _hybrid_search(dense, sparse, build_filter(applied))
+        if not docs and "language" in applied:
+            # Language filter matched nothing: retry once without it (embeddings are reused, no extra LLM
+            # call). contentType is never dropped: "list courses" with no matching course is "not found",
+            # not a list of resources.
+            applied.pop("language")
             t.info["filter_retry"] = True
-            docs = await _hybrid_search(dense, sparse, None)
+            docs = await _hybrid_search(dense, sparse, build_filter(applied))
+    t.info["filters_applied"] = applied  # the filters the returned docs really match (api.py tells the LLM)
     t.info["docs_fetched"] = len(docs)
     if not docs:
         return []
-    # CPU-bound: run in a thread so it doesn't block the event loop
-    with t.step("rerank"):
-        scores = await asyncio.to_thread(reranker.predict, [(query, d["text"]) for d in docs])
-    for d, s in zip(docs, scores):
-        d["score"] = float(s)
-    return sorted(docs, key=lambda d: d["score"], reverse=True)[:TOP_K]
+    # --- RERANK DISABLED: re-enable by uncommenting this block, the reranker load in load_models(),
+    # --- and removing the fallback return below.
+    # # CPU-bound: run in a thread so it doesn't block the event loop
+    # with t.step("rerank"):
+    #     scores = await asyncio.to_thread(reranker.predict, [(query, d["text"]) for d in docs])
+    # for d, s in zip(docs, scores):
+    #     d["score"] = float(s)
+    # return sorted(docs, key=lambda d: d["score"], reverse=True)[:TOP_K]
+
+    # Fallback while reranking is off: docs are already ordered by Qdrant RRF fusion.
+    return docs[:TOP_K]

@@ -1,0 +1,134 @@
+"""Metadata filter tests: validation of the LLM's filters, the link in the chunk header, and the
+retrieval fallback (language is dropped when nothing matches, contentType never is).
+
+Run from the project root: python -m unittest discover -s tests -t .   (pytest also works)
+No Qdrant or LLM calls are made: they are patched out.
+"""
+import asyncio
+import unittest
+from unittest.mock import AsyncMock, patch
+
+from rag_chatbot import retrieval
+from rag_chatbot.llm import _clean_filters, chunk_header, enforce_links
+from rag_chatbot.prompts import FOLLOWUP_DECISION_PROMPT, SEARCH_DECISION_PROMPT, fill
+
+
+class CleanFiltersTest(unittest.TestCase):
+    def test_valid_values_are_normalised(self):
+        self.assertEqual(_clean_filters({"language": " hindi ", "contentType": "course"}),
+                         {"language": "Hindi", "contentType": "Course"})
+
+    def test_resource_is_accepted(self):
+        self.assertEqual(_clean_filters({"contentType": "Resource"}), {"contentType": "Resource"})
+
+    def test_unknown_or_empty_values_are_dropped(self):
+        self.assertEqual(_clean_filters({"language": "French", "contentType": "Video"}), {})
+        self.assertEqual(_clean_filters({"language": None, "contentType": None}), {})
+        self.assertEqual(_clean_filters({"contentType": 5}), {})
+
+    def test_non_dict_is_ignored(self):
+        self.assertEqual(_clean_filters(None), {})
+        self.assertEqual(_clean_filters("Course"), {})
+
+
+class ChunkHeaderTest(unittest.TestCase):
+    def test_link_is_added_exactly(self):
+        url = "https://portal.igotkarmayogi.gov.in/content-store/content/do_1/artifact/do_1_x.pdf"
+        header = chunk_header({"name": "Study Material", "contentType": "Resource", "artifactUrl": url})
+        self.assertTrue(header.endswith(f"Link: {url}"))
+
+    def test_empty_link_is_left_out(self):
+        self.assertNotIn("Link", chunk_header({"name": "Cyber", "contentType": "Course", "artifactUrl": ""}))
+        self.assertNotIn("Link", chunk_header({"name": "Cyber", "contentType": "Course"}))
+
+
+class EnforceLinksTest(unittest.TestCase):
+    DOCS = [{"payload": {"name": "Stay Safe in Cyber Space", "artifactUrl": ""}},
+            {"payload": {"name": "Cyber Fraud Awareness", "artifactUrl": "https://example.org/courses/cfa"}}]
+
+    def test_correct_link_is_kept(self):
+        answer = "* [Cyber Fraud Awareness](https://example.org/courses/cfa)"
+        self.assertEqual(enforce_links(answer, self.DOCS), (answer, 0))
+
+    def test_invented_link_for_item_without_link_is_removed(self):
+        answer = "* [Stay Safe in Cyber Space](https://example.org/courses/sscs)"
+        self.assertEqual(enforce_links(answer, self.DOCS), ("* Stay Safe in Cyber Space", 1))
+
+    def test_another_items_link_is_removed(self):
+        answer = "* [Stay Safe in Cyber Space](https://example.org/courses/cfa)"
+        self.assertEqual(enforce_links(answer, self.DOCS), ("* Stay Safe in Cyber Space", 1))
+
+    def test_link_with_unknown_text_is_kept_only_if_in_context(self):
+        self.assertEqual(enforce_links("[Watch](https://example.org/courses/cfa)", self.DOCS)[1], 0)
+        self.assertEqual(enforce_links("[Watch](https://x.org/a)", self.DOCS), ("Watch", 1))
+
+    def test_bare_urls(self):
+        answer = "see https://x.org/a and https://example.org/courses/cfa."
+        self.assertEqual(enforce_links(answer, self.DOCS), ("see  and https://example.org/courses/cfa.", 1))
+
+    def test_no_docs_removes_every_link(self):
+        self.assertEqual(enforce_links("[A](https://x.org/a)", []), ("A", 1))
+
+
+class PromptTest(unittest.TestCase):
+    def test_decision_prompts_ask_for_content_type(self):
+        for template in (SEARCH_DECISION_PROMPT, FOLLOWUP_DECISION_PROMPT):
+            text = fill(template, languages="English", history="(none)", query="list courses")
+            self.assertIn('"contentType"', text)
+            self.assertNotIn("{languages}", text)
+
+
+class _Timings:
+    def __init__(self):
+        self.info = {}
+
+    def step(self, _name):
+        from contextlib import nullcontext
+        return nullcontext()
+
+
+def _run_retrieve(filters, results):
+    """Run retrieve() with _hybrid_search returning `results` in turn; return (docs, filters used per call, t)."""
+    calls = []
+
+    async def fake_search(_dense, _sparse, qfilter):
+        calls.append(sorted(c.key for c in qfilter.must) if qfilter else [])
+        return results[len(calls) - 1]
+
+    t = _Timings()
+    with patch.object(retrieval, "dense_embed", AsyncMock(return_value=[0.0])), \
+            patch.object(retrieval, "sparse_embed", return_value=None), \
+            patch.object(retrieval, "_hybrid_search", fake_search):
+        docs = asyncio.run(retrieval.retrieve("q", t, filters))
+    return docs, calls, t
+
+
+class RetrieveFallbackTest(unittest.TestCase):
+    DOC = {"id": "1", "text": "t", "payload": {}, "score": 1.0}
+
+    def test_course_filter_with_no_match_returns_nothing_and_does_not_retry(self):
+        docs, calls, t = _run_retrieve({"contentType": "Course"}, [[]])
+        self.assertEqual(docs, [])
+        self.assertEqual(calls, [["contentType"]])
+        self.assertEqual(t.info["filters_applied"], {"contentType": "Course"})
+
+    def test_language_only_filter_retries_without_filters(self):
+        docs, calls, t = _run_retrieve({"language": "Hindi"}, [[], [self.DOC]])
+        self.assertEqual(len(docs), 1)
+        self.assertEqual(calls, [["language"], []])
+        self.assertEqual(t.info["filters_applied"], {})
+
+    def test_both_filters_drop_only_language(self):
+        docs, calls, t = _run_retrieve({"language": "Hindi", "contentType": "Course"}, [[], [self.DOC]])
+        self.assertEqual(len(docs), 1)
+        self.assertEqual(calls, [["contentType", "language"], ["contentType"]])
+        self.assertEqual(t.info["filters_applied"], {"contentType": "Course"})
+
+    def test_match_needs_no_retry(self):
+        docs, calls, t = _run_retrieve({"language": "Hindi", "contentType": "Course"}, [[self.DOC]])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(t.info["filters_applied"], {"language": "Hindi", "contentType": "Course"})
+
+
+if __name__ == "__main__":
+    unittest.main()
