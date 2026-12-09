@@ -117,7 +117,8 @@ if query := st.chat_input("Ask a question..."):
             with st.spinner("Searching and generating answer..."):
                 resp = requests.post(
                     f"{api_url.rstrip('/')}/chat",
-                    json={"user_id": user_id, "session_id": st.session_state.session_id, "query": query},
+                    json={"user_id": user_id, "session_id": st.session_state.session_id,
+                          "conversation_id": str(uuid.uuid4()), "query": query},
                     timeout=120,
                 )
                 resp.raise_for_status()

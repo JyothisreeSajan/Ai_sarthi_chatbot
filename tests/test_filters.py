@@ -9,8 +9,19 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from rag_chatbot import retrieval
+from rag_chatbot.api import _filters_to_list
 from rag_chatbot.llm import _clean_filters, chunk_header, enforce_links
 from rag_chatbot.prompts import FOLLOWUP_DECISION_PROMPT, SEARCH_DECISION_PROMPT, fill
+
+
+class FiltersToListTest(unittest.TestCase):
+    def test_dict_becomes_list_of_objects(self):
+        self.assertEqual(_filters_to_list({"language": "Hindi", "contentType": "Course"}),
+                         [{"field": "language", "value": "Hindi"},
+                          {"field": "contentType", "value": "Course"}])
+
+    def test_empty(self):
+        self.assertEqual(_filters_to_list({}), [])
 
 
 class CleanFiltersTest(unittest.TestCase):
