@@ -24,10 +24,11 @@ FETCH_K, TOP_K = 10, 5
 
 # ---------- LLM decision calls ----------
 LLM_RETRIES = 2        # retries after the first attempt (up to 3 attempts in total)
-FOLLOWUP_PAIRS = 2     # last Q&A pairs shown to the follow-up prompt
 
 # ---------- Chat history ----------
-HISTORY_TURNS = int(os.getenv("HISTORY_TURNS", "10"))
+# Q&A pairs kept in Redis per session (older ones are dropped) and shown to the follow-up prompt.
+# One turn = 2 messages (user + assistant).
+HISTORY_TURNS = int(os.getenv("HISTORY_TURNS", "2"))
 HISTORY_TTL = int(os.getenv("HISTORY_TTL_SECONDS", "86400"))
 
 # Number of previous sessions shown in the "Previous sessions" list.

@@ -2,7 +2,7 @@
 
 user:{user_id}:recent_sessions -> ZSET  session_id scored by last-active epoch
 session:{session_id}:meta      -> HASH  {user_id, title, created_at, last_active}
-session:{session_id}:messages  -> LIST  JSON {role, content}
+session:{session_id}:messages  -> LIST  JSON {role, content}; only the last HISTORY_TURNS Q&A pairs are kept
 """
 import json
 import time
@@ -48,13 +48,14 @@ async def is_new_session(session_id: str) -> bool:
     return not await rds.exists(_messages_key(session_id))
 
 
-async def load_history(session_id: str, limit: int = HISTORY_TURNS) -> list[dict]:
+async def load_history(session_id: str, limit: int = HISTORY_TURNS * 2) -> list[dict]:
+    """Last `limit` messages (default: HISTORY_TURNS Q&A pairs, 2 messages each), oldest first."""
     raw = await rds.lrange(_messages_key(session_id), -limit, -1)
     return [json.loads(m) for m in raw]
 
 
 async def load_messages(session_id: str) -> list[dict]:
-    """Every saved message of the session, oldest first."""
+    """Every message still stored for the session (the last HISTORY_TURNS pairs), oldest first."""
     raw = await rds.lrange(_messages_key(session_id), 0, -1)
     return [json.loads(m) for m in raw]
 
@@ -65,6 +66,8 @@ async def save_turn(user_id: str, session_id: str, query: str, answer: str):
     async with rds.pipeline(transaction=True) as pipe:
         pipe.rpush(msgs, json.dumps({"role": "user", "content": query}),
                    json.dumps({"role": "assistant", "content": answer}))
+        # sliding window: keep only the last HISTORY_TURNS Q&A pairs (2 messages each), drop older ones
+        pipe.ltrim(msgs, -HISTORY_TURNS * 2, -1)
         # set once, on the first saved turn (small talk is never saved, so this is a real question)
         pipe.hsetnx(meta, "user_id", user_id)
         pipe.hsetnx(meta, "title", make_title(query))

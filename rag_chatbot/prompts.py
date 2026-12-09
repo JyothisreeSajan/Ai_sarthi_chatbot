@@ -169,8 +169,10 @@ ANSWER_PROMPT = (
     "7. A Context item may have a Link in its metadata. When you use an item that has a Link, give that "
     "link with it, copied exactly as written in the Context, character for character. Never shorten, "
     "change or invent a link, and never give a link for an item that has none. When listing courses, "
-    "write each course name as a markdown link, [Course name](Link); if a course has no Link, write the "
-    "name only.\n\n"
+    "write each course name as plain text (not a markdown link). If the course has a Link, put that "
+    "URL on its own line directly below the name, as the bare URL only, with no label or brackets. If the "
+    "course has no Link, write the name only, with nothing below it. Example:\n"
+    "* Course A\n  https://example.org/a\n* Course B\n\n"
     "{filter_note}Context:\n{context}\n\nConversation so far:\n{history}\n\n"
     "User: {query}\nAssistant:"
 )

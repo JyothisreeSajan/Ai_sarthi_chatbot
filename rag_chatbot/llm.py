@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from google import genai
 from google.genai import types
 
-from rag_chatbot.config import (EMBED_MODEL, FOLLOWUP_PAIRS, GCP_LOCATION, GCP_PROJECT, GEMINI_MODEL,
+from rag_chatbot.config import (EMBED_MODEL, GCP_LOCATION, GCP_PROJECT, GEMINI_MODEL,
                                 LLM_RETRIES)
 from rag_chatbot.prompts import (ANSWER_PROMPT, FOLLOWUP_DECISION_PROMPT, KB_CONTENT_TYPES, KB_LANGUAGES,
                                  SEARCH_DECISION_PROMPT, fill)

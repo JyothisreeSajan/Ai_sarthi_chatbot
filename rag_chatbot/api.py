@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from rag_chatbot import retrieval, session_store
-from rag_chatbot.config import FOLLOWUP_PAIRS, PREVIOUS_SESSIONS_LIMIT
+from rag_chatbot.config import PREVIOUS_SESSIONS_LIMIT
 from rag_chatbot.detection.intent import DEFAULT_RESPONSES, Intent, detect_intent
 from rag_chatbot.detection.route import detect_route
 from rag_chatbot.llm import decide_followup, decide_search, generate
@@ -117,7 +117,7 @@ async def _chat(req: ChatRequest, t: Timings):
     else:
         # Existing session: last 2 Q&A pairs; one call decides follow-up / search / rewrite / filters.
         with t.step("history_load"):
-            history = await session_store.load_history(req.session_id, FOLLOWUP_PAIRS * 2)
+            history = await session_store.load_history(req.session_id)
         t.info["history_msgs"] = len(history)
         with t.step("followup_decision"):
             decision = await decide_followup(history, req.query)
