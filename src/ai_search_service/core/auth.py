@@ -22,7 +22,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import APIKeyHeader
 from jwt.algorithms import RSAAlgorithm
 
-from ai_search_service.config import settings
+from ai_search_service.core.config import settings
 
 log = logging.getLogger(__name__)
 _auth_token_header = APIKeyHeader(name=settings.auth_header_name, auto_error=False)

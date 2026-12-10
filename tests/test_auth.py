@@ -13,8 +13,8 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from ai_search_service import auth
-from ai_search_service.config import settings
+from ai_search_service.core import auth
+from ai_search_service.core.config import settings
 
 _priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 H = settings.auth_header_name

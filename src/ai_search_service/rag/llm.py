@@ -8,11 +8,11 @@ from fastapi import HTTPException
 from google import genai
 from google.genai import types
 
-from ai_search_service.config import (EMBED_MODEL, GCP_LOCATION, GCP_PROJECT, GEMINI_MODEL,
+from ai_search_service.core.config import (EMBED_MODEL, GCP_LOCATION, GCP_PROJECT, GEMINI_MODEL,
                                 LLM_RETRIES)
-from ai_search_service.prompts import (ANSWER_PROMPT, FOLLOWUP_DECISION_PROMPT, KB_CONTENT_TYPES, KB_LANGUAGES,
+from ai_search_service.rag.prompts import (ANSWER_PROMPT, FOLLOWUP_DECISION_PROMPT, KB_CONTENT_TYPES, KB_LANGUAGES,
                                  SEARCH_DECISION_PROMPT, fill)
-from ai_search_service.session_store import format_history
+from ai_search_service.storage.session_store import format_history
 
 if TYPE_CHECKING:  # annotation only: api.py imports this module, so a runtime import would be circular
     from ai_search_service.api import Timings

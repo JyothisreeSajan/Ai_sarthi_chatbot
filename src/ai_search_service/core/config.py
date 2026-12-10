@@ -2,7 +2,7 @@
 
 Env-driven values live in the pydantic `Settings` class (validated once at import, so a missing or
 invalid value stops the app at startup). The UPPERCASE names below are aliases of those fields, so
-the rest of the code keeps importing e.g. `from rag_chatbot.config import REDIS_URL`.
+the rest of the code keeps importing e.g. `from ai_search_service.core.config import REDIS_URL`.
 """
 import logging
 

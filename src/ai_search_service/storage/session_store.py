@@ -13,7 +13,7 @@ import time
 import redis.asyncio as aioredis
 from fastapi import HTTPException
 
-from ai_search_service.config import HISTORY_TTL, HISTORY_TURNS, REDIS_URL, TITLE_MAX_CHARS
+from ai_search_service.core.config import HISTORY_TTL, HISTORY_TURNS, REDIS_URL, TITLE_MAX_CHARS
 
 rds = aioredis.from_url(REDIS_URL, decode_responses=True)
 

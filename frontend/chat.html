@@ -124,7 +124,7 @@ function addMessage(m) {
   const body = m.content ? md(m.content) : '<span class="empty">(empty answer)</span>';
   let extra = "";
   if (m.role === "assistant" && $("showDebug").checked && m.raw) {
-    const chunks = m.raw.RetrievedChunks;
+    const chunks = m.raw.retrieved_chunks;
     if (chunks && chunks.length) extra += `<details><summary>Retrieved chunks (${chunks.length})</summary>${chunksHtml(chunks)}</details>`;
     extra += `<details><summary>Raw response</summary><pre>${esc(JSON.stringify(m.raw, null, 2))}</pre></details>`;
   }

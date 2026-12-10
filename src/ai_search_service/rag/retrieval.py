@@ -7,9 +7,9 @@ from fastembed import SparseTextEmbedding
 from qdrant_client import AsyncQdrantClient, models
 from sentence_transformers import CrossEncoder
 
-from ai_search_service.config import (COLLECTION, FETCH_K, QDRANT_API_KEY, QDRANT_URL, RERANK_MAX_LEN,
+from ai_search_service.core.config import (COLLECTION, FETCH_K, QDRANT_API_KEY, QDRANT_URL, RERANK_MAX_LEN,
                                 RERANK_MODEL, TOP_K)
-from ai_search_service.llm import dense_embed
+from ai_search_service.rag.llm import dense_embed
 
 if TYPE_CHECKING:  # annotation only: api.py imports this module, so a runtime import would be circular
     from ai_search_service.api import Timings

@@ -8,10 +8,10 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from ai_search_service import retrieval
+from ai_search_service.rag import retrieval
 from ai_search_service.api import _filters_to_list
-from ai_search_service.llm import _clean_filters, chunk_header, enforce_links
-from ai_search_service.prompts import FOLLOWUP_DECISION_PROMPT, SEARCH_DECISION_PROMPT, fill
+from ai_search_service.rag.llm import _clean_filters, chunk_header, enforce_links
+from ai_search_service.rag.prompts import FOLLOWUP_DECISION_PROMPT, SEARCH_DECISION_PROMPT, fill
 
 
 class FiltersToListTest(unittest.TestCase):

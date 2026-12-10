@@ -6,8 +6,8 @@ Run from the project root: python -m unittest discover -s tests -t .   (pytest a
 import unittest
 from collections import Counter
 
-from ai_search_service.detection import route as rd
-from ai_search_service.detection.route import DEFAULT_RESPONSE, detect_route
+from ai_search_service.rag.detection import route as rd
+from ai_search_service.rag.detection.route import DEFAULT_RESPONSE, detect_route
 
 CASES = [
     # certificate
