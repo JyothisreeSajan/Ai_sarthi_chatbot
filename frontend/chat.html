@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<!--
+  Plain HTML/JS test frontend for the Search Service (same features as frontend/app.py).
+  Served by the API itself:  http://localhost:8000/ui
+  Same origin as /chat, so no CORS setup is needed, and every call shows up in DevTools -> Network.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IGOT AI Sarthi</title>
+<style>
+  :root { --bg:#ffffff; --panel:#f3f7ff; --line:#d9e3f5; --text:#14233c; --muted:#5b6b85;
+          --blue:#1f5fd6; --blue-dark:#174bb0; --blue-soft:#e8f0fe; --error:#c62828; }
+  * { box-sizing: border-box; }
+  body { margin:0; height:100vh; display:flex; background:var(--bg); color:var(--text);
+         font:15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  aside { width:300px; padding:20px; background:var(--panel); border-right:1px solid var(--line); overflow-y:auto; flex-shrink:0; }
+  aside h2 { margin:0 0 16px; font-size:20px; color:var(--blue); }
+  label { display:block; margin:14px 0 4px; font-size:13px; color:var(--muted); }
+  input[type=text] { width:100%; padding:9px 10px; background:#fff; color:var(--text); border:1px solid var(--line); border-radius:8px; }
+  input[type=text]:focus { outline:2px solid var(--blue-soft); border-color:var(--blue); }
+  .check { display:flex; align-items:center; gap:8px; margin:16px 0; color:var(--text); font-size:14px; }
+  button { cursor:pointer; color:var(--blue); background:#fff; border:1px solid var(--blue); border-radius:8px; padding:9px 10px; font:inherit; }
+  button:hover { background:var(--blue-soft); }
+  aside button { width:100%; margin-top:8px; text-align:left; }
+  aside button.center { text-align:center; }
+  #prevList { margin-top:8px; }
+  #prevList button { font-size:13px; color:var(--text); border-color:var(--line); }
+  .note { color:var(--muted); font-size:13px; margin-top:8px; }
+  .err { color:var(--error); font-size:13px; margin-top:8px; }
+  main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  header { padding:16px 24px; background:var(--blue); color:#fff; }
+  header h1 { margin:0; font-size:22px; font-weight:600; letter-spacing:.2px; }
+  #chat { flex:1; overflow-y:auto; padding:24px 0; background:#fff; }
+  .col { max-width:760px; margin:0 auto; padding:0 20px; }
+  .msg { display:flex; flex-direction:column; margin-bottom:14px; }
+  .msg.user { align-items:flex-end; }
+  .who { font-size:12px; color:var(--muted); margin:0 4px 4px; }
+  .body { max-width:92%; min-width:0; padding:11px 15px; border-radius:12px; overflow-wrap:anywhere; }
+  .user .body { background:var(--blue); color:#fff; border-bottom-right-radius:4px; }
+  .assistant .body { background:var(--blue-soft); color:var(--text); border-bottom-left-radius:4px; }
+  .body a { color:var(--blue-dark); }
+  .user .body a { color:#fff; }
+  .body ul { margin:6px 0; padding-left:22px; }
+  .empty { color:var(--muted); font-style:italic; }
+  /* retrieved chunks / raw response: outside the answer bubble, plain and unhighlighted */
+  .debug { width:92%; margin:4px 4px 0; font-size:13px; color:var(--muted); }
+  details { margin-top:4px; }
+  summary { cursor:pointer; color:var(--muted); }
+  summary:hover { color:var(--blue); }
+  .chunk { margin:8px 0; padding-top:8px; border-top:1px solid var(--line); }
+  .chunk b { color:var(--text); }
+  pre { margin:6px 0 0; padding:8px 0; background:none; color:var(--muted); border:0; border-top:1px solid var(--line); overflow:auto; max-height:320px; font-size:12px; }
+  form { padding:14px 20px 22px; border-top:1px solid var(--line); background:#fff; }
+  .inputrow { max-width:760px; margin:0 auto; display:flex; gap:8px; }
+  .inputrow input { flex:1; padding:13px 14px; font-size:15px; }
+  .inputrow button { background:var(--blue); border-color:var(--blue); color:#fff; padding:0 24px; }
+  .inputrow button:hover { background:var(--blue-dark); }
+  .inputrow button:disabled { opacity:.55; cursor:wait; }
+</style>
+</head>
+<body>
+<aside>
+  <h2>Settings</h2>
+  <label for="userId">Auth token</label>
+  <input type="password" id="userId" placeholder="x-authenticated-user-token (or a test user id when AUTH_DISABLED=true)">
+  <label for="sessionId">Session ID</label>
+  <input type="text" id="sessionId">
+  <label class="check"><input type="checkbox" id="showDebug" checked> Show retrieved chunks &amp; raw response</label>
+  <button class="center" id="newChat">New chat</button>
+  <button class="center" id="prevBtn">Previous sessions</button>
+  <div id="prevList"></div>
+</aside>
+
+<main>
+  <header><h1>IGOT AI Sarthi</h1></header>
+  <div id="chat"><div class="col" id="messages"></div></div>
+  <form id="form">
+    <div class="inputrow">
+      <input type="text" id="query" placeholder="Ask a question..." autocomplete="off" autofocus>
+      <button type="submit" id="send">Send</button>
+    </div>
+  </form>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
+  : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => { const r = Math.random()*16|0; return (c==="x" ? r : (r&3|8)).toString(16); }));
+const apiBase = () => "";  // page is served by the API itself, so calls are same-origin and relative
+// iGOT token goes in the x-authenticated-user-token header on every call (the server derives the user from it)
+const authHeader = () => ({ "x-authenticated-user-token": $("userId").value.trim() });
+
+$("sessionId").value = uuid();
+
+// ---------- tiny safe markdown: escape everything, then links, bold, bullets, line breaks ----------
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function md(text) {
+  let h = esc(text);
+  h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  h = h.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+  h = h.replace(/(?:^|\n)((?:[-*] .+(?:\n|$))+)/g, (_, block) =>
+    "<ul>" + block.trim().split("\n").map(l => "<li>" + l.replace(/^[-*] /, "") + "</li>").join("") + "</ul>");
+  return h.replace(/\n/g, "<br>");
+}
+
+// ---------- rendering ----------
+function chunksHtml(chunks) {
+  return chunks.map((c, i) => `
+    <div class="chunk">
+      <b>[${i + 1}] ${esc(c.Name || "(no name)")}</b> · ${esc(c.ContentType || "")} · similarity ${esc(c.similarity)}<br>
+      <span style="color:var(--muted)">${esc(c.Identifier || "")}</span><br>
+      ${c.ArtifactUrl && c.ArtifactUrl !== "unknown" ? `<a href="${esc(c.ArtifactUrl)}" target="_blank" rel="noopener">${esc(c.ArtifactUrl)}</a>` : ""}
+      <pre>${esc(JSON.stringify(c, null, 2))}</pre>
+    </div>`).join("");
+}
+
+function addMessage(m) {
+  const el = document.createElement("div");
+  el.className = "msg " + m.role;
+  const body = m.content ? md(m.content) : '<span class="empty">(empty answer)</span>';
+  let extra = "";
+  if (m.role === "assistant" && $("showDebug").checked && m.raw) {
+    const chunks = m.raw.RetrievedChunks;
+    if (chunks && chunks.length) extra += `<details><summary>Retrieved chunks (${chunks.length})</summary>${chunksHtml(chunks)}</details>`;
+    extra += `<details><summary>Raw response</summary><pre>${esc(JSON.stringify(m.raw, null, 2))}</pre></details>`;
+  }
+  const cid = m.conversation_id || (m.raw && m.raw.conversation_id);
+  el.innerHTML = `<div class="who">${m.role === "user" ? "You" : "IGOT AI Sarthi"}${cid ? ` <span style="color:var(--muted);font-weight:normal;font-size:11px">· conversation ${esc(cid)}</span>` : ""}</div><div class="body">${body}</div>`
+    + (extra ? `<div class="debug">${extra}</div>` : "");
+  $("messages").appendChild(el);
+  $("chat").scrollTop = $("chat").scrollHeight;
+  return el;
+}
+
+function addError(text) {
+  const el = document.createElement("div");
+  el.className = "msg assistant";
+  el.innerHTML = `<div class="who">IGOT AI Sarthi</div><div class="body err">${esc(text)}</div>`;
+  $("messages").appendChild(el);
+  $("chat").scrollTop = $("chat").scrollHeight;
+}
+
+// ---------- chat ----------
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const query = $("query").value.trim();
+  if (!query) return;
+  $("query").value = "";
+  addMessage({ role: "user", content: query });
+  const pending = addMessage({ role: "assistant", content: "Searching and generating answer..." });
+  $("send").disabled = true;
+  try {
+    const resp = await fetch(apiBase() + "/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeader() },
+      body: JSON.stringify({ session_id: $("sessionId").value, conversation_id: uuid(), query }),
+    });
+    if (!resp.ok) throw new Error(resp.status + " " + resp.statusText + " " + (await resp.text()));
+    const data = await resp.json();
+    pending.remove();
+    addMessage({ role: "assistant", content: data.answer, raw: data });
+  } catch (err) {
+    pending.remove();
+    addError("Request failed: " + err.message);
+  } finally {
+    $("send").disabled = false;
+    $("query").focus();
+  }
+});
+
+$("newChat").addEventListener("click", () => {
+  $("messages").innerHTML = "";
+  $("sessionId").value = uuid();
+});
+
+// ---------- previous sessions ----------
+let prevOpen = false;
+$("prevBtn").addEventListener("click", async () => {
+  prevOpen = !prevOpen;
+  const box = $("prevList");
+  box.innerHTML = "";
+  if (!prevOpen) return;
+  try {
+    const r = await fetch(`${apiBase()}/users/me/sessions`, { headers: authHeader() });
+    if (!r.ok) throw new Error(r.status + " " + r.statusText);
+    const { sessions } = await r.json();
+    if (!sessions.length) box.innerHTML = '<div class="note">No previous sessions yet.</div>';
+    for (const s of sessions) {
+      const b = document.createElement("button");
+      const when = new Date(s.last_active * 1000).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+      b.textContent = `${s.title || "Untitled"} · ${when}`;
+      b.onclick = () => openSession(s.session_id);
+      box.appendChild(b);
+    }
+  } catch (err) {
+    box.innerHTML = `<div class="err">Could not load sessions: ${esc(err.message)}</div>`;
+  }
+});
+
+async function openSession(id) {
+  try {
+    const r = await fetch(`${apiBase()}/sessions/${encodeURIComponent(id)}/messages`, { headers: authHeader() });
+    if (!r.ok) throw new Error(r.status + " " + r.statusText);
+    const { messages } = await r.json();
+    $("messages").innerHTML = "";
+    messages.forEach(addMessage);  // {role, content}; no chunks for old turns
+    $("sessionId").value = id;
+  } catch (err) {
+    addError("Could not open session: " + err.message);
+  }
+}
+</script>
+</body>
+</html>

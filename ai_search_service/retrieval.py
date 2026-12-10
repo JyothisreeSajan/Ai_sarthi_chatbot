@@ -7,12 +7,12 @@ from fastembed import SparseTextEmbedding
 from qdrant_client import AsyncQdrantClient, models
 from sentence_transformers import CrossEncoder
 
-from rag_chatbot.config import (COLLECTION, FETCH_K, QDRANT_API_KEY, QDRANT_URL, RERANK_MAX_LEN,
+from ai_search_service.config import (COLLECTION, FETCH_K, QDRANT_API_KEY, QDRANT_URL, RERANK_MAX_LEN,
                                 RERANK_MODEL, TOP_K)
-from rag_chatbot.llm import dense_embed
+from ai_search_service.llm import dense_embed
 
 if TYPE_CHECKING:  # annotation only: api.py imports this module, so a runtime import would be circular
-    from rag_chatbot.api import Timings
+    from ai_search_service.api import Timings
 
 qdrant = AsyncQdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY)
 

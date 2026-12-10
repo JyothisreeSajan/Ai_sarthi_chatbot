@@ -10,3 +10,6 @@ openpyxl
 python-dotenv
 streamlit
 requests
+PyJWT[crypto]
+pydantic-settings
+httpx

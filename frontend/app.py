@@ -1,4 +1,4 @@
-"""Streamlit frontend for testing the RAG chatbot POC.
+"""Streamlit frontend for testing the Search Service.
 
 Run the backend first:   python main.py   (or: uvicorn main:app --reload)
 Then run this:           streamlit run frontend/app.py
@@ -13,7 +13,7 @@ import streamlit as st
 
 DEFAULT_API_URL = os.getenv("CHAT_API_URL", "http://localhost:8000")
 
-st.set_page_config(page_title="RAG Chatbot POC", page_icon="💬", layout="centered")
+st.set_page_config(page_title="Search Service", page_icon="🔎", layout="centered")
 
 # ---------- Session state ----------
 if "session_id" not in st.session_state:
@@ -23,6 +23,10 @@ if "messages" not in st.session_state:
 st.session_state.setdefault("show_previous", False)
 st.session_state.setdefault("previous_sessions", [])
 st.session_state.setdefault("prev_error", None)
+
+
+def auth_headers() -> dict:
+    return {"x-authenticated-user-token": st.session_state.get("auth_token", "").strip()}
 
 
 # ---------- Callbacks ----------
@@ -35,8 +39,7 @@ def new_chat():
 
 def fetch_previous_sessions():
     base = st.session_state.api_url.rstrip("/")
-    uid = quote(st.session_state.user_id, safe="")
-    r = requests.get(f"{base}/users/{uid}/sessions", timeout=10)
+    r = requests.get(f"{base}/users/me/sessions", headers=auth_headers(), timeout=10)
     r.raise_for_status()
     return r.json()["sessions"]
 
@@ -56,7 +59,7 @@ def open_session(session_id: str):
     base = st.session_state.api_url.rstrip("/")
     try:
         r = requests.get(f"{base}/sessions/{quote(session_id, safe='')}/messages",
-                         params={"user_id": st.session_state.user_id}, timeout=10)
+                         headers=auth_headers(), timeout=10)
         r.raise_for_status()
         st.session_state.messages = r.json()["messages"]  # {role, content}; no sources for old turns
         st.session_state.session_id = session_id
@@ -69,7 +72,8 @@ def open_session(session_id: str):
 with st.sidebar:
     st.header("Settings")
     api_url = st.text_input("API URL", DEFAULT_API_URL, key="api_url")
-    user_id = st.text_input("User ID", "test-user", key="user_id")
+    st.text_input("Auth token", type="password", key="auth_token",
+                  help="iGOT token sent as x-authenticated-user-token (or a test user id when AUTH_DISABLED=true)")
     st.text_input("Session ID", key="session_id")
     show_debug = st.checkbox("Show rewritten query & sources", value=True)
     st.button("New chat", use_container_width=True, on_click=new_chat)
@@ -99,7 +103,7 @@ def render_debug(msg: dict):
 
 
 # ---------- Chat history ----------
-st.title("💬 RAG Chatbot")
+st.title("🔎 Search Service")
 for m in st.session_state.messages:
     with st.chat_message(m["role"]):
         st.markdown(m["content"])
@@ -117,7 +121,8 @@ if query := st.chat_input("Ask a question..."):
             with st.spinner("Searching and generating answer..."):
                 resp = requests.post(
                     f"{api_url.rstrip('/')}/chat",
-                    json={"user_id": user_id, "session_id": st.session_state.session_id,
+                    headers=auth_headers(),
+                    json={"session_id": st.session_state.session_id,
                           "conversation_id": str(uuid.uuid4()), "query": query},
                     timeout=120,
                 )

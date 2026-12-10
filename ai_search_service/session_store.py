@@ -1,5 +1,8 @@
 """Redis chat history. The only module that talks to Redis.
 
+Every `user_id` argument here is the HMAC hash of the real user id (AuthenticatedUser.user_hash), never the
+raw UUID, so nothing in Redis can be traced back to an iGOT user.
+
 user:{user_id}:recent_sessions -> ZSET  session_id scored by last-active epoch
 session:{session_id}:meta      -> HASH  {user_id, title, created_at, last_active}
 session:{session_id}:messages  -> LIST  JSON {conversation_id, role, content}; only the last HISTORY_TURNS Q&A pairs are kept
@@ -10,7 +13,7 @@ import time
 import redis.asyncio as aioredis
 from fastapi import HTTPException
 
-from rag_chatbot.config import HISTORY_TTL, HISTORY_TURNS, REDIS_URL, TITLE_MAX_CHARS
+from ai_search_service.config import HISTORY_TTL, HISTORY_TURNS, REDIS_URL, TITLE_MAX_CHARS
 
 rds = aioredis.from_url(REDIS_URL, decode_responses=True)
 
