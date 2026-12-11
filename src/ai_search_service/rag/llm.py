@@ -120,8 +120,8 @@ async def decide_followup(history: list[dict], query: str) -> SearchDecision:
 
 # ---------- Answer ----------
 def chunk_header(payload: dict) -> str:
-    """Metadata line shown before each chunk: the text itself does not say course/type/language/link."""
-    fields = (("Course", payload.get("course_name")), ("Name", payload.get("name")),
+    """Metadata line shown before each chunk: the text itself does not say name/type/language/link."""
+    fields = (("Name", payload.get("name")),
               ("Type", payload.get("contentType")), ("Language", payload.get("language")),
               ("Link", payload.get("artifactUrl")))
     return " | ".join(f"{k}: {str(v).strip()}" for k, v in fields if v and str(v).strip())
@@ -146,9 +146,8 @@ def enforce_links(answer: str, docs: list[dict]) -> tuple[str, int]:
         url = str(p.get("artifactUrl") or "").strip()
         if url:
             urls.add(url)
-        for key in ("name", "course_name"):
-            if _norm(p.get(key)):
-                names.setdefault(_norm(p[key]), set()).add(url)
+        if _norm(p.get("name")):
+            names.setdefault(_norm(p["name"]), set()).add(url)
     removed = 0
 
     def md(m: re.Match) -> str:

@@ -51,7 +51,7 @@ async def _hybrid_search(dense: list[float], sparse: models.SparseVector,
         with_payload=True,
     )
     # "score" is Qdrant's RRF score (used while the reranker is disabled)
-    return [{"id": p.id, "text": p.payload.get("text", ""), "payload": p.payload, "score": float(p.score)}
+    return [{"id": p.id, "text": p.payload.get("content", ""), "payload": p.payload, "score": float(p.score)}
             for p in res.points]
 
 
