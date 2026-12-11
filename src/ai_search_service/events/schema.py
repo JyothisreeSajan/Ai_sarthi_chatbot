@@ -55,3 +55,32 @@ class ChatTurnEvent(BaseModel):
     # the Postgres columns already exist when those features arrive.
     tool_calls: dict | None = None
     semantic_cache_hit: bool | None = None
+
+
+def _chunk_from_response(c: dict) -> RetrievedChunk:
+    """One chunk in the API response format (Identifier, ArtifactUrl, ...) -> snake_case, text dropped."""
+    url = c.get("ArtifactUrl")
+    return RetrievedChunk(
+        identifier=c.get("Identifier"), name=c.get("Name"), description=c.get("Description"),
+        content_type=c.get("ContentType"), artifact_url=None if url == "unknown" else url,  # "unknown" = frontend placeholder
+        mime_type=c.get("mimeType"), content_start=c.get("contentStart"), content_end=c.get("ContentEnd"),
+        similarity=c.get("similarity"),
+    )
+
+
+def event_from_response(user_id: str, response: dict) -> ChatTurnEvent:
+    """Build the event from a ChatResponse dumped to a dict (response.model_dump()).
+    `user_id` is the HMAC hash (AuthenticatedUser.user_hash), never the raw id."""
+    chunks = response.get("retrieved_chunks")
+    return ChatTurnEvent(
+        user_id=user_id,
+        session_id=response["session_id"],
+        conversation_id=response["conversation_id"],
+        query=response["query"],
+        answer=response["answer"],
+        rewritten_query=response.get("rewritten_query"),
+        metadata_filters=response.get("metadata_filters") or [],
+        retrieved_chunks=None if chunks is None else [_chunk_from_response(c) for c in chunks],
+        tool_calls=response.get("tool_calls"),
+        semantic_cache_hit=response.get("semantic_cache_hit"),
+    )

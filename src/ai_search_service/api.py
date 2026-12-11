@@ -15,10 +15,11 @@ import uuid
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict
 
+from ai_search_service.events import producer
 from ai_search_service.rag import retrieval
 from ai_search_service.storage import session_store
 from ai_search_service.core.auth import AuthenticatedUser, get_current_user
@@ -35,7 +36,9 @@ timing_log = logging.getLogger("rag.timing")
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     retrieval.load_models()
+    await producer.start_producer()
     yield
+    await producer.stop_producer()
 
 
 app = FastAPI(title="Search Service", lifespan=lifespan)
@@ -133,10 +136,14 @@ def _fmt(value: object) -> str:
 
 # ---------- API ----------
 @app.post("/chat", response_model=ChatResponse)
-async def chat(req: ChatRequest, user: AuthenticatedUser = Depends(get_current_user)):
+async def chat(req: ChatRequest, background: BackgroundTasks,
+               user: AuthenticatedUser = Depends(get_current_user)):
     t = Timings(req, user.user_hash)
     try:
-        return await _chat(req, t)
+        resp = await _chat(req, t)
+        # one Kafka event per response, sent after the answer has gone out (never delays or fails the chat)
+        background.add_task(producer.publish_response, user.user_hash, resp.model_dump())
+        return resp
     finally:
         t.log()  # always logged, including fast paths and errors
 

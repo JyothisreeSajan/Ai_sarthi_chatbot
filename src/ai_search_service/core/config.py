@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     redis_url: str
     qdrant_url: str
     qdrant_api_key: str = ""
+    database_url: str = ""  # Postgres; optional because the chat API doesn't use it yet
+    # Kafka: the chat API publishes one event per /chat response (see events/producer.py).
+    kafka_enabled: bool = False  # off by default: with it off the app never touches Kafka
+    kafka_bootstrap_servers: str = "localhost:9092"
+    kafka_topic: str = "chat.turns"
     collection_name: str
     gcp_project: str
     gcp_location: str = "us-central1"

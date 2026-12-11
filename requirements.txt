@@ -13,3 +13,5 @@ requests
 PyJWT[crypto]
 pydantic-settings
 httpx
+psycopg[binary]
+aiokafka
