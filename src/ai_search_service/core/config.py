@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     embed_model: str = "text-multilingual-embedding-002"
     rerank_model: str = "BAAI/bge-reranker-v2-m3"
     rerank_max_len: int = 256  # tokens per doc; CPU cost grows fast with this
+    # Judge LLM for the RAGAS evaluation in tests/test_rag_eval.py (not used by the chat API). Prefer a model
+    # different from gemini_model so the answer model does not grade its own answers.
+    judge_model: str = "gemma-4-26b-a4b-it-maas"
+    judge_location: str = "global"  # some models (e.g. Gemma, gemini-2.5-pro) are not served in regional locations
 
     # ---------- Chat history ----------
     # Q&A pairs kept in Redis per session (older ones are dropped) and shown to the follow-up prompt.
@@ -90,6 +94,8 @@ GEMINI_MODEL = settings.gemini_model
 EMBED_MODEL = settings.embed_model
 RERANK_MODEL = settings.rerank_model
 RERANK_MAX_LEN = settings.rerank_max_len
+JUDGE_MODEL = settings.judge_model
+JUDGE_LOCATION = settings.judge_location
 
 # ---------- Retrieval ----------
 FETCH_K, TOP_K = 10, 5
