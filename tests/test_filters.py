@@ -11,7 +11,9 @@ from unittest.mock import AsyncMock, patch
 from ai_search_service.rag import retrieval
 from ai_search_service.api import _filters_to_list
 from ai_search_service.rag.llm import _clean_filters, chunk_header, enforce_links, linkify_urls
-from ai_search_service.rag.prompts import FOLLOWUP_DECISION_PROMPT, SEARCH_DECISION_PROMPT, fill
+from ai_search_service.rag.prompts import (ANSWER_SYSTEM_PROMPT, ANSWER_USER_PROMPT, FOLLOWUP_SYSTEM_PROMPT,
+                                           FOLLOWUP_USER_PROMPT, SEARCH_SYSTEM_PROMPT, SEARCH_USER_PROMPT,
+                                           SYSTEM_COMMON, fill)
 
 
 class FiltersToListTest(unittest.TestCase):
@@ -99,10 +101,21 @@ class LinkifyUrlsTest(unittest.TestCase):
 
 class PromptTest(unittest.TestCase):
     def test_decision_prompts_ask_for_content_type(self):
-        for template in (SEARCH_DECISION_PROMPT, FOLLOWUP_DECISION_PROMPT):
-            text = fill(template, languages="English", history="(none)", query="list courses")
-            self.assertIn('"contentType"', text)
-            self.assertNotIn("{languages}", text)
+        for system in (SEARCH_SYSTEM_PROMPT, FOLLOWUP_SYSTEM_PROMPT):
+            self.assertIn('"contentType"', system)
+
+    def test_every_system_prompt_starts_with_the_common_text(self):
+        for system in (SEARCH_SYSTEM_PROMPT, FOLLOWUP_SYSTEM_PROMPT, ANSWER_SYSTEM_PROMPT):
+            self.assertTrue(system.startswith(SYSTEM_COMMON))
+
+    def test_system_prompts_are_static_and_user_prompts_are_filled(self):
+        for system in (SEARCH_SYSTEM_PROMPT, FOLLOWUP_SYSTEM_PROMPT, ANSWER_SYSTEM_PROMPT):
+            self.assertNotRegex(system, r"\{(history|query|filter_note|context)\}")
+        values = dict(history="H", query="Q {context}", filter_note="", context="C")
+        for template in (SEARCH_USER_PROMPT, FOLLOWUP_USER_PROMPT, ANSWER_USER_PROMPT):
+            text = fill(template, **values)
+            self.assertIn("Q {context}", text)  # a placeholder inside a value is left alone
+            self.assertNotRegex(text.replace("Q {context}", ""), r"\{(history|query|filter_note|context)\}")
 
 
 class _Timings:

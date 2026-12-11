@@ -10,8 +10,9 @@ from google.genai import types
 
 from ai_search_service.core.config import (EMBED_MODEL, GCP_LOCATION, GCP_PROJECT, GEMINI_MODEL,
                                 LLM_RETRIES)
-from ai_search_service.rag.prompts import (ANSWER_PROMPT, FOLLOWUP_DECISION_PROMPT, KB_CONTENT_TYPES, KB_LANGUAGES,
-                                 SEARCH_DECISION_PROMPT, fill)
+from ai_search_service.rag.prompts import (ANSWER_SYSTEM_PROMPT, ANSWER_USER_PROMPT, FOLLOWUP_SYSTEM_PROMPT,
+                                 FOLLOWUP_USER_PROMPT, KB_CONTENT_TYPES, KB_LANGUAGES, SEARCH_SYSTEM_PROMPT,
+                                 SEARCH_USER_PROMPT, fill)
 from ai_search_service.storage.session_store import format_history
 
 if TYPE_CHECKING:  # annotation only: api.py imports this module, so a runtime import would be circular
@@ -23,10 +24,11 @@ llm = genai.Client(vertexai=True, project=GCP_PROJECT, location=GCP_LOCATION)
 
 
 # ---------- Gemini ----------
-async def gemini(prompt: str, temperature: float = 0.2) -> str:
+async def gemini(prompt: str, system: str | None = None, temperature: float = 0.2) -> str:
+    """`system` is the system instruction (static rules); `prompt` is the user turn (the variable data)."""
     resp = await llm.aio.models.generate_content(
         model=GEMINI_MODEL, contents=prompt,
-        config=types.GenerateContentConfig(temperature=temperature))
+        config=types.GenerateContentConfig(system_instruction=system, temperature=temperature))
     return (resp.text or "").strip()
 
 
@@ -66,14 +68,14 @@ def _as_bool(value: object) -> bool:
     return value.strip().lower() == "true" if isinstance(value, str) else bool(value)
 
 
-async def _ask_json(prompt: str, parse):
+async def _ask_json(system: str, prompt: str, parse):
     """Call the LLM and parse its JSON reply with `parse`, retrying up to LLM_RETRIES times.
     A call error, unreadable JSON or invalid fields all count as a failed attempt.
     After the last attempt the request fails with HTTP 500 (internal error)."""
     last: Exception | None = None
     for attempt in range(1, LLM_RETRIES + 2):
         try:
-            raw = await gemini(prompt, temperature=0.0)
+            raw = await gemini(prompt, system=system, temperature=0.0)
             return parse(json.loads(re.search(r"\{.*\}", raw, re.DOTALL).group()))
         except Exception as exc:
             last = exc
@@ -83,7 +85,7 @@ async def _ask_json(prompt: str, parse):
 
 async def decide_search(query: str) -> SearchDecision:
     """New session: one LLM call on the query alone (no history)."""
-    prompt = fill(SEARCH_DECISION_PROMPT, languages=", ".join(KB_LANGUAGES), query=query)
+    prompt = fill(SEARCH_USER_PROMPT, query=query)
 
     def parse(data: dict) -> SearchDecision:
         flag = _as_bool(data["search_flag"])
@@ -93,13 +95,12 @@ async def decide_search(query: str) -> SearchDecision:
         return SearchDecision(flag, response, _clean_filters(data.get("filters")) if flag else {},
                               query if flag else "")
 
-    return await _ask_json(prompt, parse)
+    return await _ask_json(SEARCH_SYSTEM_PROMPT, prompt, parse)
 
 
 async def decide_followup(history: list[dict], query: str) -> SearchDecision:
     """Existing session: one LLM call on the last Q&A pairs + the latest message."""
-    prompt = fill(FOLLOWUP_DECISION_PROMPT, languages=", ".join(KB_LANGUAGES),
-                  history=format_history(history) or "(none)", query=query)
+    prompt = fill(FOLLOWUP_USER_PROMPT, history=format_history(history) or "(none)", query=query)
 
     def parse(data: dict) -> SearchDecision:
         follow_up = _as_bool(data["is_follow_up"])
@@ -115,7 +116,7 @@ async def decide_followup(history: list[dict], query: str) -> SearchDecision:
         return SearchDecision(flag, response, _clean_filters(data.get("filters")) if flag else {},
                               search_query if flag else "", follow_up)
 
-    return await _ask_json(prompt, parse)
+    return await _ask_json(FOLLOWUP_SYSTEM_PROMPT, prompt, parse)
 
 
 # ---------- Answer ----------
@@ -197,11 +198,11 @@ async def generate(query: str, history: list[dict], docs: list[dict], t: "Timing
     if filters:
         filter_note = ("Search filters applied: " + ", ".join(f"{k} = {v}" for k, v in filters.items()) +
                        ". Every item in the Context already matches these filters.\n\n")
-    prompt = fill(ANSWER_PROMPT, filter_note=filter_note, context=context,
+    prompt = fill(ANSWER_USER_PROMPT, filter_note=filter_note, context=context,
                   history=format_history(history) or "(none)", query=query)
-    t.info["prompt_chars"] = len(prompt)
+    t.info["prompt_chars"] = len(ANSWER_SYSTEM_PROMPT) + len(prompt)
     with t.step("generate"):
-        answer = await gemini(prompt)
+        answer = await gemini(prompt, system=ANSWER_SYSTEM_PROMPT)
     answer, removed = enforce_links(answer, docs)
     answer = linkify_urls(answer)
     if removed:

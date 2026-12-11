@@ -1,12 +1,12 @@
-"""End-to-end evaluation of the chatbot with 40 questions, an Excel report and RAGAS scores.
+"""End-to-end evaluation of the chatbot with 80 questions, an Excel report and RAGAS scores.
 
 What it does
     * Runs every question in tests/rag_eval_dataset.py through the real pipeline (api._chat: small-talk and
       route detection, LLM search decision, Qdrant retrieval, answer generation).
     * Default questions (small talk, unsafe input, certificate / karma / technical / account, off-topic) are
       checked with assert statements.
-    * Content questions (60%) are scored with RAGAS, with an LLM as the judge: faithfulness (groundedness),
-      context relevance and answer relevance.
+    * Content questions (60%; many are in Indian languages, and not only course lookups) are scored with RAGAS,
+      with an LLM as the judge: faithfulness (groundedness), context relevance and answer relevance.
     * Writes tests/reports/rag_eval_<time>.xlsx with a "Details" sheet (one row per question) and a
       "Summary" sheet (how good the application is now).
 
@@ -32,6 +32,7 @@ import math
 import os
 import subprocess
 import time
+import unicodedata
 import uuid
 import warnings
 from dataclasses import dataclass, field
@@ -65,11 +66,25 @@ requires_services = pytest.mark.skipif(
 # ---------------------------------------------------------------------------------------------------------
 # Offline checks on the dataset itself (no services needed)
 # ---------------------------------------------------------------------------------------------------------
-def test_dataset_has_40_questions_with_60_percent_content():
-    assert len(QUESTIONS) == 40
-    assert len({q.id for q in QUESTIONS}) == 40
-    assert len({q.question for q in QUESTIONS}) == 40
-    assert len(CONTENT_QUESTIONS) == 24  # 60%
+def test_dataset_has_80_questions_with_60_percent_content():
+    assert len(QUESTIONS) == 80
+    assert len({q.id for q in QUESTIONS}) == 80
+    assert len({q.question for q in QUESTIONS}) == 80
+    assert len(CONTENT_QUESTIONS) == 48  # 60%
+
+
+def test_dataset_covers_indian_languages_and_more_than_course_lookup():
+    """Guards the variety of the set: many Indian scripts, and content questions that are not course discovery."""
+    scripts = {unicodedata.name(ch).split()[0] for q in QUESTIONS for ch in q.question
+               if ch.isalpha() and not ch.isascii()}
+    assert {"DEVANAGARI", "TAMIL", "TELUGU", "KANNADA", "MALAYALAM", "BENGALI", "GUJARATI", "GURMUKHI", "ORIYA",
+            "ARABIC"} <= scripts, f"missing scripts, only have {sorted(scripts)}"
+    content_categories = {q.category for q in CONTENT_QUESTIONS}
+    for wanted in ("multi-part question", "specific detail", "procedure / requirements", "scenario / advice",
+                   "comparison", "publisher / metadata"):
+        assert wanted in content_categories
+    discovery = [q for q in CONTENT_QUESTIONS if "discovery" in q.category]
+    assert len(discovery) <= 0.2 * len(CONTENT_QUESTIONS), "course discovery should not dominate the content questions"
 
 
 @pytest.mark.parametrize("q", QUESTIONS, ids=[q.id for q in QUESTIONS])
