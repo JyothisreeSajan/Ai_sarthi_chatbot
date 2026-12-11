@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 
 from ai_search_service.rag import retrieval
 from ai_search_service.api import _filters_to_list
-from ai_search_service.rag.llm import _clean_filters, chunk_header, enforce_links
+from ai_search_service.rag.llm import _clean_filters, chunk_header, enforce_links, linkify_urls
 from ai_search_service.rag.prompts import FOLLOWUP_DECISION_PROMPT, SEARCH_DECISION_PROMPT, fill
 
 
@@ -79,6 +79,22 @@ class EnforceLinksTest(unittest.TestCase):
 
     def test_no_docs_removes_every_link(self):
         self.assertEqual(enforce_links("[A](https://x.org/a)", []), ("A", 1))
+
+
+class LinkifyUrlsTest(unittest.TestCase):
+    def test_bare_url_under_name_becomes_open_course_link(self):
+        self.assertEqual(linkify_urls("* Cyber Security\n  https://p.org/toc/do_1\n* Other"),
+                         "* Cyber Security\n  [Open course](https://p.org/toc/do_1)\n* Other")
+
+    def test_markdown_link_is_left_alone(self):
+        text = "* [Cyber](https://p.org/toc/do_1)"
+        self.assertEqual(linkify_urls(text), text)
+
+    def test_trailing_punctuation_stays_outside_the_link(self):
+        self.assertEqual(linkify_urls("see https://p.org/a."), "see [Open course](https://p.org/a).")
+
+    def test_no_urls_unchanged(self):
+        self.assertEqual(linkify_urls("No courses found."), "No courses found.")
 
 
 class PromptTest(unittest.TestCase):

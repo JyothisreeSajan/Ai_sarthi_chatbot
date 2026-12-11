@@ -171,6 +171,24 @@ def enforce_links(answer: str, docs: list[dict]) -> tuple[str, int]:
     return _BARE_URL.sub(bare, _MD_LINK.sub(md, answer)), removed
 
 
+LINK_LABEL = "Open course"
+_LINK_OR_URL = re.compile(r"\[[^\]]+\]\(https?://[^)\s]+\)|https?://[^\s)\]>]+")
+
+
+def linkify_urls(answer: str) -> str:
+    """Turn each bare URL into a markdown link `[Open course](url)` so the frontend renders a clickable
+    link under the course name. Links already written as markdown are left alone. Run this after
+    enforce_links, so only retrieved artifactUrls are left to convert."""
+    def repl(m: re.Match) -> str:
+        text = m.group(0)
+        if text.startswith("["):
+            return text
+        url = text.rstrip(".,;")  # sentence punctuation stays outside the link
+        return f"[{LINK_LABEL}]({url}){text[len(url):]}"
+
+    return _LINK_OR_URL.sub(repl, answer)
+
+
 async def generate(query: str, history: list[dict], docs: list[dict], t: "Timings",
                    filters: dict | None = None) -> str:
     context = "\n\n".join(f"[{i + 1}] {chunk_header(d['payload'])}\n{d['text']}"
@@ -185,6 +203,7 @@ async def generate(query: str, history: list[dict], docs: list[dict], t: "Timing
     with t.step("generate"):
         answer = await gemini(prompt)
     answer, removed = enforce_links(answer, docs)
+    answer = linkify_urls(answer)
     if removed:
         t.info["links_removed"] = removed  # links the model wrote that the Context did not support
     t.info["answer_chars"] = len(answer)

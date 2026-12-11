@@ -17,7 +17,7 @@ from pathlib import Path
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from ai_search_service.events import producer
 from ai_search_service.rag import retrieval
@@ -58,7 +58,9 @@ class ChatResponse(BaseModel):
     session_id: str
     conversation_id: str  # echo of the id the client sent with the question
     query: str
-    answer: str
+    # Markdown text: render it (see frontend/FRONTEND.md). Course links arrive as [Open course](url).
+    answer: str = Field(description="Markdown. Supports **bold**, '-'/'*' bullets and [text](https://...) links; "
+                                    "each course link is written as [Open course](url) under the course name.")
     search_flag: bool = False  # did the LLM decide this question needs a knowledge-base search
     rewritten_query: str | None = None  # set only when a follow-up was rewritten; null otherwise
     metadata_filters: list[dict] = []  # filters the search applied: [{"field": ..., "value": ...}]
