@@ -46,7 +46,7 @@ from ai_search_service.core.config import (COLLECTION, EMBED_MODEL, FETCH_K, GCP
 from ai_search_service.rag import retrieval
 from ai_search_service.rag.detection.intent import DEFAULT_RESPONSES, Intent, detect_intent
 from ai_search_service.rag.detection.route import DEFAULT_RESPONSE, detect_route
-from ai_search_service.rag.llm import chunk_header
+from ai_search_service.rag.tools import chunk_header
 from ai_search_service.storage import session_store
 from tests.rag_eval_dataset import FALLBACK_PREFIX, QUESTIONS, EvalQuestion
 from tests.rag_eval_report import METRICS, build_workbook, default_report_path
@@ -238,7 +238,7 @@ def test_content_question_goes_through_retrieval(q: EvalQuestion, records):
 # RAGAS: LLM-as-judge scores for the content questions
 # ---------------------------------------------------------------------------------------------------------
 def build_contexts(rec: Record) -> list[str]:
-    """The Context the answer model saw (api -> llm.generate): a metadata line, then the chunk text."""
+    """The Context the answer model saw (api -> agent -> search_courses): a metadata line, then the chunk text."""
     return [f"{chunk_header(d['payload'])}\n{d['text']}" for d in rec.docs]
 
 
@@ -357,7 +357,6 @@ def build_meta(recs: list[Record]) -> dict:
         "Embedding model": EMBED_MODEL,
         "Qdrant collection": COLLECTION,
         "Retrieval": f"hybrid dense + BM25 (RRF), fetch {FETCH_K}, keep {TOP_K}",
-        "Reranker": "on" if hasattr(retrieval, "reranker") else "off",
         "Questions": f"{len(recs)} ({sum(r.q.kind == 'content' for r in recs)} content, "
                      f"{sum(r.q.kind != 'content' for r in recs)} default)",
     }

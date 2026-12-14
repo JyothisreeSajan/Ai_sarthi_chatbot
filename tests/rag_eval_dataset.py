@@ -11,7 +11,7 @@ and Urdu script, plus romanised Tamil / Telugu / Hindi.
 `kind` is how the app is expected to handle the question:
     intent     rule-based small talk / unsafe input  -> DEFAULT_RESPONSES[expected]   (rag/detection/intent.py)
     route      rule-based support category           -> route DEFAULT_RESPONSE         (rag/detection/route.py)
-    off_topic  the LLM decision call says "no search" -> search_flag false, no chunks
+    off_topic  the model chooses not to call search_courses -> search_flag false, no chunks
     content    retrieval + generation                -> search_flag true, chunks, an answer
 
 Questions were written from the knowledge base (Karmayogi Bharat / iGOT courses and their video/PDF chunks),
@@ -86,7 +86,7 @@ def _build() -> list[EvalQuestion]:
             "what does the Cybersecurity for Critical Information Infrastructure course contain",
             "what topics are covered in Basics of Nanoscience and Nanotechnology",
         ]),
-        # ---------- content: course language requested (3) ----------
+        # ---------- content: course language mentioned in the question, no language filter (3) ----------
         ("language request", "content", "", [
             "list Hindi courses on cyber security",
             "courses in Hindi on climate change",

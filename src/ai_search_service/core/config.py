@@ -36,8 +36,6 @@ class Settings(BaseSettings):
     # ---------- Models ----------
     gemini_model: str = "gemma-4-26b-a4b-it-maas"
     embed_model: str = "text-multilingual-embedding-002"
-    rerank_model: str = "BAAI/bge-reranker-v2-m3"
-    rerank_max_len: int = 256  # tokens per doc; CPU cost grows fast with this
     # Judge LLM for the RAGAS evaluation in tests/test_rag_eval.py (not used by the chat API). Prefer a model
     # different from gemini_model so the answer model does not grade its own answers.
     judge_model: str = "gemma-4-26b-a4b-it-maas"
@@ -48,6 +46,10 @@ class Settings(BaseSettings):
     # One turn = 2 messages (user + assistant).
     history_turns: int = 2
     history_ttl_seconds: int = 86400
+
+    # ---------- Search tool ----------
+    # Max search_courses calls the model may make per question (1 = search once, never retry or refine; the prompt asks for one).
+    max_searches: int = 1
 
     # ---------- Auth (Keycloak / iGOT) ----------
     # The service never issues tokens; it only verifies the one the iGOT frontend sends.
@@ -92,15 +94,14 @@ GCP_LOCATION = settings.gcp_location
 # ---------- Models ----------
 GEMINI_MODEL = settings.gemini_model
 EMBED_MODEL = settings.embed_model
-RERANK_MODEL = settings.rerank_model
-RERANK_MAX_LEN = settings.rerank_max_len
 JUDGE_MODEL = settings.judge_model
 JUDGE_LOCATION = settings.judge_location
 
 # ---------- Retrieval ----------
 FETCH_K, TOP_K = 10, 5
+MAX_SEARCHES = max(1, settings.max_searches)  # tool-call limit per question; env: MAX_SEARCHES
 
-# ---------- LLM decision calls ----------
+# ---------- LLM call ----------
 LLM_RETRIES = 2        # retries after the first attempt (up to 3 attempts in total)
 
 # ---------- Chat history ----------

@@ -44,7 +44,7 @@ uv pip install -r requirements.txt   # or: pip install -r requirements.txt
 uv pip install -e .                  # makes the ai_search_service package importable
 ```
 
-The first run downloads the `BAAI/bge-reranker-v2-m3` reranker model, so the first start is slow.
+The first run downloads the `Qdrant/bm25` sparse-embedding model (fastembed), so the first start is slow.
 
 ### Environment file
 
@@ -180,7 +180,8 @@ main.py                      API entrypoint (uvicorn)
 src/ai_search_service/
   api.py                     FastAPI routes (/chat, /ui, ...)
   core/                      config (.env settings), Keycloak auth
-  rag/                       retrieval, prompts, LLM calls, intent/route detection
+  rag/                       agent (one Gemini call + search_courses tool), tools, retrieval, filters, links,
+                             prompts, intent/route detection
   events/                    Kafka producer + event schema
   consumer/                  Kafka consumer -> Postgres
   storage/                   Redis session store, Postgres (chat_history)

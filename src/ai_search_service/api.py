@@ -1,12 +1,12 @@
 """Search Service.
 
 Flow: user query
-      -> new session:      one LLM call (search_flag, response, metadata filters), no history
-      -> existing session: last 2 Q&A pairs (Redis) -> one LLM call (is_follow_up, search_flag,
-                           rewritten_query, metadata filters, response)
-      -> search_flag false: return the LLM response
-      -> search_flag true:  embed (dense + sparse) -> Qdrant hybrid search (RRF, metadata-filtered)
-                            -> cross-encoder rerank -> Gemini -> response
+      -> new session:      no history
+      -> existing session: last 2 Q&A pairs (Redis)
+      -> one Gemini call (rag/agent.py) with the search_courses tool; the model decides:
+         - no tool call: its own reply is the answer (greeting, off-topic, already answered)
+         - tool call:    embed (dense + sparse) -> Qdrant hybrid search (RRF, metadata-filtered)
+                         (retrieval.retrieve, at most MAX_SEARCHES times) -> the model answers from the chunks
 """
 import json
 import logging
@@ -26,7 +26,7 @@ from ai_search_service.core.auth import AuthenticatedUser, get_current_user
 from ai_search_service.core.config import PREVIOUS_SESSIONS_LIMIT
 from ai_search_service.rag.detection.intent import DEFAULT_RESPONSES, Intent, detect_intent
 from ai_search_service.rag.detection.route import detect_route
-from ai_search_service.rag.llm import decide_followup, decide_search, generate
+from ai_search_service.rag.agent import run_agent
 
 # uvicorn only configures its own loggers, so set up the root logger for our timing lines.
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -62,9 +62,9 @@ class ChatResponse(BaseModel):
     answer: str = Field(description="Markdown. Supports **bold**, '-'/'*' bullets and [text](https://...) links; "
                                     "each course link is written as [Open course](url) under the course name.")
     search_flag: bool = False  # did the LLM decide this question needs a knowledge-base search
-    rewritten_query: str | None = None  # set only when a follow-up was rewritten; null otherwise
+    rewritten_query: str | None = None  # set only when the search query differs from the user's text; else null
     metadata_filters: list[dict] = []  # filters the search applied: [{"field": ..., "value": ...}]
-    tool_calls: dict | None = None  # placeholder, always null until tool calling exists
+    tool_calls: dict | None = None  # {"search_courses": <number of searches run>}; null when no LLM call was made
     semantic_cache_hit: bool | None = None  # placeholder, always null until a semantic cache exists
     retrieved_chunks: list[dict] | None = None
 
@@ -86,17 +86,17 @@ def _to_frontend_chunk(d: dict) -> dict:
 
 
 def _filters_to_list(filters: dict) -> list[dict]:
-    """{"language": "Hindi"} -> [{"field": "language", "value": "Hindi"}]"""
+    """{"contentType": "Course"} -> [{"field": "contentType", "value": "Course"}]"""
     return [{"field": k, "value": v} for k, v in filters.items()]
 
 
 def _reply(req: ChatRequest, t: "Timings", answer: str, chunks: list[dict] | None = None, *,
            search_flag: bool = False, rewritten_query: str | None = None,
-           metadata_filters: list[dict] | None = None) -> ChatResponse:
+           metadata_filters: list[dict] | None = None, tool_calls: dict | None = None) -> ChatResponse:
     return ChatResponse(answer=answer, retrieved_chunks=chunks, query=req.query,
                         session_id=req.session_id, conversation_id=t.conversation_id,
                         search_flag=search_flag, rewritten_query=rewritten_query,
-                        metadata_filters=metadata_filters or [])
+                        metadata_filters=metadata_filters or [], tool_calls=tool_calls)
 
 
 # ---------- Timing metrics ----------
@@ -172,44 +172,48 @@ async def _chat(req: ChatRequest, t: Timings):
         new_session = await session_store.is_new_session(req.session_id)
     t.info["new_session"] = new_session
 
-    if new_session:
-        # First question of a session: no history to use.
-        t.info["history_msgs"] = 0
-        with t.step("search_decision"):
-            decision = await decide_search(req.query)
-    else:
-        # Existing session: last 2 Q&A pairs; one call decides follow-up / search / rewrite / filters.
+    history: list[dict] = []  # a new session has none
+    if not new_session:
         with t.step("history_load"):
             history = await session_store.load_history(req.session_id)
-        t.info["history_msgs"] = len(history)
-        with t.step("followup_decision"):
-            decision = await decide_followup(history, req.query)
-        t.info["is_follow_up"] = decision.is_follow_up
-    t.info["search_flag"] = decision.search_flag
-    t.info["filters"] = decision.filters
-    if not decision.search_flag:
-        # search_flag false: no retrieval, no generate call, turn not saved. The LLM's own reply
-        # goes out as the answer, with an empty chunk list.
-        t.info["outcome"] = "no_search"
-        return _reply(req, t, decision.response, [])
+    t.info["history_msgs"] = len(history)
 
-    search_query, filters = decision.rewritten_query, decision.filters
-    with t.step("retrieve"):  # rollup of dense_embed + sparse_embed + qdrant + rerank
-        docs = await retrieval.retrieve(search_query, t, filters)
-    t.info["docs_reranked"] = len(docs)
+    # One Gemini call: the model decides whether to call search_courses (embed + Qdrant run inside the
+    # tool, timed as dense_embed / sparse_embed / qdrant) and writes the answer.
+    with t.step("agent"):
+        answer, state = await run_agent(history, req.query, t)
+
+    t.info["search_flag"] = state.calls > 0
+    t.info["filters"] = state.filters_applied
+    t.info["tool_calls"] = state.calls
+    if state.limit_hit:
+        t.info["tool_limit_hit"] = True
+    if not state.calls:
+        # No search: greeting, off-topic, already answered, ... The model's own reply goes out as the
+        # answer with an empty chunk list, and the turn is not saved.
+        t.info["outcome"] = "no_search"
+        return _reply(req, t, answer, [], tool_calls={"search_courses": 0})
+
+    if state.error:
+        # The search itself failed (Qdrant / embedding down). The model has written its apology; send it with
+        # no chunks, and do not save the turn so the apology never becomes history for the next question.
+        t.info["outcome"] = "search_error"
+        t.info["search_error"] = state.error
+        return _reply(req, t, answer, [], search_flag=True, tool_calls={"search_courses": state.calls})
+
+    docs = state.docs
+    t.info["docs_retrieved"] = len(docs)
     # links that went into the LLM context (chunks without an artifactUrl are skipped)
     t.info["artifact_urls"] = [u for d in docs if (u := str(d["payload"].get("artifactUrl") or "").strip())]
-    # only tell the model about filters the search really kept (language is dropped on a retry)
-    applied = t.info.get("filters_applied", filters)
-    # generate gets the (rewritten) query and no history: the query already carries the context
-    answer = await generate(search_query, [], docs, t, applied)
     with t.step("save_turn"):
         await session_store.save_turn(t.user_hash, req.session_id, t.conversation_id, req.query, answer)
     t.info["outcome"] = "answered"
+    search_query = state.queries[-1]  # what the model searched last
     t.info["rewritten_query"] = search_query
     return _reply(req, t, answer, [_to_frontend_chunk(d) for d in docs], search_flag=True,
-                  rewritten_query=search_query if decision.is_follow_up else None,
-                  metadata_filters=_filters_to_list(applied))
+                  rewritten_query=search_query if search_query != req.query else None,
+                  metadata_filters=_filters_to_list(state.filters_applied),
+                  tool_calls={"search_courses": state.calls})
 
 
 @app.get("/ui", include_in_schema=False)

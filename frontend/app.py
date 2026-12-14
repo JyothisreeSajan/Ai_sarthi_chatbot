@@ -98,7 +98,7 @@ def render_debug(msg: dict):
     if sources:
         with st.expander(f"Sources ({len(sources)})"):
             for i, s in enumerate(sources, 1):
-                st.markdown(f"**[{i}]** id `{s['id']}` · rerank score `{s['score']:.3f}`")
+                st.markdown(f"**[{i}]** id `{s['id']}` · score `{s['score']:.3f}`")
                 st.json(s["payload"], expanded=False)
 
 

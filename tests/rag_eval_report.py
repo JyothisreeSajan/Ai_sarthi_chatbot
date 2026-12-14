@@ -111,9 +111,6 @@ def _summary_sections(df: pd.DataFrame, meta: dict) -> list[tuple[str, list[str]
         ["Questions the knowledge base can't answer, correctly declined", f"{refused_ok_n} / {len(refused_ok)}", ""],
         ["Answers where a link was removed as unsupported", int((answered["links_removed"].fillna(0) > 0).sum()),
          _pct(int((answered["links_removed"].fillna(0) > 0).sum()), len(answered))],
-        ["Questions where a language filter was requested but not applied",
-         int(content.apply(lambda r: "language" in str(r["filters_requested"]) and "language" not in str(r["filters_applied"]),
-                           axis=1).sum()), ""],
         ["Average chunks retrieved", round(float(_num(content["chunks_retrieved"]).mean()), 2) if len(content) else None, ""],
     ]
     sections.append(("Content questions: outcome", ["Measure", "Count / value", "Share"], rows))

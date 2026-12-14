@@ -3,7 +3,6 @@ uvicorn
 redis
 qdrant-client
 fastembed
-sentence-transformers
 google-genai
 pandas
 openpyxl
