@@ -3,7 +3,9 @@
 One call runs the whole pipeline inside retrieval.retrieve():
 query -> dense embed (Vertex) + sparse embed (BM25) -> Qdrant hybrid search (RRF, filtered) -> top TOP_K chunks.
 """
+import json
 import logging
+import time
 from dataclasses import dataclass, field
 
 from ai_search_service.core.config import MAX_SEARCHES
@@ -22,6 +24,7 @@ class SearchState:
     calls: int = 0                                      # searches that really ran
     limit_hit: bool = False                             # the model asked for more searches than allowed
     error: str | None = None                            # a search that raised (Qdrant / embedding down), "Type: message"
+    search_flag: bool = False                           # the model's own verdict: out of scope, route to internet search
 
 
 def chunk_header(payload: dict) -> str:
@@ -30,6 +33,32 @@ def chunk_header(payload: dict) -> str:
               ("Type", payload.get("contentType")), ("Language", payload.get("language")),
               ("Link", payload.get("artifactUrl")))
     return " | ".join(f"{k}: {str(v).strip()}" for k, v in fields if v and str(v).strip())
+
+
+def _trace(t, query, content_type, run):
+    """Log the tool's input, output summary and latency. `request_id` ties the lines to the request's chat_timing line.
+    Query text is logged as sent by the model; drop it here if logs must not hold user questions."""
+    rid = getattr(t, "request_id", "-")
+    log.info("tool_call request_id=%s tool=search_courses query=%r contentType=%r", rid, query, content_type)
+
+    async def traced():
+        t0 = time.perf_counter()
+        out, status = None, "exception"
+        try:
+            out = await run()
+            status = "error" if out.get("error") else "ok"
+            return out
+        finally:
+            ms = round((time.perf_counter() - t0) * 1000, 1)
+            if getattr(t, "steps", None) is not None:
+                t.steps["tool_search_courses_ms"] = ms   # lands in the chat_timing line: agent_ms - this = LLM time
+            out = out or {}
+            log.info("tool_result request_id=%s tool=search_courses status=%s ms=%s results=%d filters=%s error=%r",
+                     rid, status, ms, len(out.get("results") or []), out.get("filters_applied"), out.get("error"))
+            # What the model receives back: headers (name/type/link) of each chunk, plus total size sent to the LLM.
+            log.info("tool_reply request_id=%s reply_chars=%d headers=%s", rid, len(json.dumps(out, default=str)),
+                     [r.get("header") for r in out.get("results") or []])
+    return traced()
 
 
 def make_search_tool(t, state: SearchState, max_searches: int = MAX_SEARCHES):
@@ -52,6 +81,9 @@ def make_search_tool(t, state: SearchState, max_searches: int = MAX_SEARCHES):
             contentType: One of {types}. Only set if the user's latest message explicitly asks for a type.
         """
         query = (query or "").strip()
+        return await _trace(t, query, contentType, lambda: _search(query, contentType))
+
+    async def _search(query: str, contentType: str | None) -> dict:
         if not query:
             return {"error": "query is required"}
 

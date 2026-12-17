@@ -11,8 +11,8 @@ and Urdu script, plus romanised Tamil / Telugu / Hindi.
 `kind` is how the app is expected to handle the question:
     intent     rule-based small talk / unsafe input  -> DEFAULT_RESPONSES[expected]   (rag/detection/intent.py)
     route      rule-based support category           -> route DEFAULT_RESPONSE         (rag/detection/route.py)
-    off_topic  the model chooses not to call search_courses -> search_flag false, no chunks
-    content    retrieval + generation                -> search_flag true, chunks, an answer
+    off_topic  the model chooses not to call search_courses -> search_flag true (out of scope), no chunks
+    content    retrieval + generation                -> search_flag false, chunks, an answer
 
 Questions were written from the knowledge base (Karmayogi Bharat / iGOT courses and their video/PDF chunks),
 the decision prompts in rag/prompts.py and the cases in tests/test_route_detection.py. The question ids of the

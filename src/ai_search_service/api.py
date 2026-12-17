@@ -61,7 +61,7 @@ class ChatResponse(BaseModel):
     # Markdown text: render it (see frontend/FRONTEND.md). Course links arrive as [Open course](url).
     answer: str = Field(description="Markdown. Supports **bold**, '-'/'*' bullets and [text](https://...) links; "
                                     "each course link is written as [Open course](url) under the course name.")
-    search_flag: bool = False  # did the LLM decide this question needs a knowledge-base search
+    search_flag: bool = False  # LLM verdict: true when the question is out of scope (route to internet search)
     rewritten_query: str | None = None  # set only when the search query differs from the user's text; else null
     metadata_filters: list[dict] = []  # filters the search applied: [{"field": ..., "value": ...}]
     tool_calls: dict | None = None  # {"search_courses": <number of searches run>}; null when no LLM call was made
@@ -183,7 +183,7 @@ async def _chat(req: ChatRequest, t: Timings):
     with t.step("agent"):
         answer, state = await run_agent(history, req.query, t)
 
-    t.info["search_flag"] = state.calls > 0
+    t.info["search_flag"] = state.search_flag
     t.info["filters"] = state.filters_applied
     t.info["tool_calls"] = state.calls
     if state.limit_hit:
@@ -192,14 +192,14 @@ async def _chat(req: ChatRequest, t: Timings):
         # No search: greeting, off-topic, already answered, ... The model's own reply goes out as the
         # answer with an empty chunk list, and the turn is not saved.
         t.info["outcome"] = "no_search"
-        return _reply(req, t, answer, [], tool_calls={"search_courses": 0})
+        return _reply(req, t, answer, [], search_flag=state.search_flag, tool_calls={"search_courses": 0})
 
     if state.error:
         # The search itself failed (Qdrant / embedding down). The model has written its apology; send it with
         # no chunks, and do not save the turn so the apology never becomes history for the next question.
         t.info["outcome"] = "search_error"
         t.info["search_error"] = state.error
-        return _reply(req, t, answer, [], search_flag=True, tool_calls={"search_courses": state.calls})
+        return _reply(req, t, answer, [], search_flag=state.search_flag, tool_calls={"search_courses": state.calls})
 
     docs = state.docs
     t.info["docs_retrieved"] = len(docs)
@@ -210,7 +210,7 @@ async def _chat(req: ChatRequest, t: Timings):
     t.info["outcome"] = "answered"
     search_query = state.queries[-1]  # what the model searched last
     t.info["rewritten_query"] = search_query
-    return _reply(req, t, answer, [_to_frontend_chunk(d) for d in docs], search_flag=True,
+    return _reply(req, t, answer, [_to_frontend_chunk(d) for d in docs], search_flag=state.search_flag,
                   rewritten_query=search_query if search_query != req.query else None,
                   metadata_filters=_filters_to_list(state.filters_applied),
                   tool_calls={"search_courses": state.calls})

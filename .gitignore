@@ -5,6 +5,6 @@ __pycache__/
 *.egg-info/
 *.snapshot
 *.snapshot.sha256
-
+.creds/
 # RAG evaluation reports (tests/test_rag_eval.py)
 tests/reports/

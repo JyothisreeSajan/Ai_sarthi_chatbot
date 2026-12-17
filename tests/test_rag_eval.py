@@ -193,7 +193,8 @@ def assert_default_response(q: EvalQuestion, rec: Record) -> None:
     assert resp is not None
     assert rec.outcome == OUTCOME_FOR_KIND[q.kind], f"handled as {rec.outcome!r}, expected {OUTCOME_FOR_KIND[q.kind]!r}"
     assert resp.query == q.question
-    assert resp.search_flag is False
+    # the LLM flags out-of-scope questions (true); small talk and fixed routes never reach it (false)
+    assert resp.search_flag is (q.kind == "off_topic")
     assert rec.retrievals == [], "retrieval must not run for a default question"
     assert resp.answer.strip(), "empty answer"
     if q.kind == "intent":
@@ -215,7 +216,7 @@ def assert_content_flow(q: EvalQuestion, rec: Record) -> None:
     resp = rec.response
     assert resp is not None
     assert rec.outcome == "answered", f"handled as {rec.outcome!r}, expected a searched answer"
-    assert resp.search_flag is True
+    assert resp.search_flag is False  # searched, in-scope questions are not out of scope
     assert len(rec.retrievals) == 1, f"retrieval ran {len(rec.retrievals)} times"
     assert rec.docs, "retrieval returned no chunks"
     assert resp.retrieved_chunks is not None and len(resp.retrieved_chunks) == len(rec.docs)

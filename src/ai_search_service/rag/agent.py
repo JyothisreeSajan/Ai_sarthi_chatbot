@@ -3,7 +3,9 @@
 The model reads the conversation, decides whether to call search_courses, and writes the answer from what the
 tool returns. The decisions are made by the model following AGENT_SYSTEM_PROMPT; this module only runs the call.
 """
+import json
 import logging
+import re
 
 from fastapi import HTTPException
 from google.genai import types
@@ -20,6 +22,21 @@ log = logging.getLogger("rag.timing")
 # Last-resort message, only when the SDK stops at its call cap without any text. Normally the model writes the
 # no-result / tool-error reply itself (rule 3 of the answer rules).
 NO_ANSWER = "I'm sorry, I couldn't fetch the information right now. Please try again later."
+
+
+def parse_reply(text: str) -> tuple[str, bool]:
+    """The model's final reply is {"answer": ..., "search_flag": ...}. Returns (answer, search_flag).
+    If it is not valid JSON (the model ignored the format), the whole text is the answer and the flag is False."""
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())   # tolerate a code fence
+    try:
+        data = json.loads(raw)
+        answer = data["answer"]
+        if not isinstance(answer, str):
+            raise TypeError("answer is not a string")
+        return answer.strip(), data.get("search_flag") is True
+    except (ValueError, KeyError, TypeError):
+        log.warning("agent reply was not the expected JSON; using the raw text, search_flag=False")
+        return text.strip(), False
 
 
 def _contents(history: list[dict], query: str) -> list[types.Content]:
@@ -52,7 +69,7 @@ async def run_agent(history: list[dict], query: str, t) -> tuple[str, SearchStat
     else:
         raise HTTPException(status_code=500, detail="Internal error: could not process the question.") from last
 
-    answer = (resp.text or "").strip()
+    answer, state.search_flag = parse_reply(resp.text or "")
     if not answer:  # the SDK stopped on an unanswered tool call (call cap reached)
         t.info["empty_answer"] = True
         answer = NO_ANSWER
