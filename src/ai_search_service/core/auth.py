@@ -78,8 +78,9 @@ def hash_user_id(user_id: str) -> str:
 
 @dataclass
 class AuthenticatedUser:
-    user_id: str  # clean UUID from the sub claim. For downstream iGOT calls only; never store or log it
-    token: str  # raw JWT, forward to downstream Karmayogi APIs; never store or log it
+    # repr=False on both, so a logged `user` object or a traceback with locals never prints them
+    user_id: str = field(repr=False)  # clean UUID from the sub claim. For downstream iGOT calls only; never store or log it
+    token: str = field(repr=False)  # raw JWT, forward to downstream Karmayogi APIs; never store or log it
     claims: dict[str, Any] = field(default_factory=dict)
 
     @property

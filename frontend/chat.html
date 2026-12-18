@@ -94,6 +94,13 @@ const authHeader = () => ({ "x-authenticated-user-token": $("userId").value.trim
 
 $("sessionId").value = uuid();
 
+// Warm-up (frontend/FRONTEND.md section 6): when the chat opens, ask the server to load the user's profile into
+// its cache in the background, so the first question does not wait for it. Fire and forget: a failure (for
+// example no token typed yet) is ignored. Called again when a different token / test user id is entered.
+const warmProfile = () => fetch(apiBase() + "/profile/warm", { method: "POST", headers: authHeader() }).catch(() => {});
+warmProfile();
+$("userId").addEventListener("change", warmProfile);
+
 // ---------- tiny safe markdown: escape everything, then links, bold, bullets, line breaks ----------
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));

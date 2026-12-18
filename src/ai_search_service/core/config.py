@@ -7,7 +7,7 @@ the rest of the code keeps importing e.g. `from ai_search_service.core.config im
 import logging
 
 from dotenv import load_dotenv
-from pydantic import model_validator
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Loads .env into os.environ. Kept (not just env_file) because Google's client libraries read
@@ -65,9 +65,23 @@ class Settings(BaseSettings):
     auth_required_role: str = ""
     user_id_hmac_key: str  # required: user ids are always HMAC-hashed before they are stored or logged
 
+    # ---------- User profile (iGOT private user-read API) ----------
+    # Server-to-server: authenticated by an API key, NOT by the user's token. The user id in the URL must only
+    # come from the verified token (core/auth.py), never from the request body.
+    user_api_base_url: str = ""  # e.g. https://portal.uat.karmayogibharat.net ; empty = feature off
+    user_api_read_path: str = "/api/user/private/v1/read/{user_id}"
+    user_api_key: SecretStr = SecretStr("")  # empty = feature off
+    user_profile_ttl_seconds: int = 3600
+    user_profile_fail_ttl_seconds: int = 60  # after a failed fetch, do not call the API again for this long
+    user_profile_timeout_seconds: float = 1.5
+
     @property
     def required_roles(self) -> list[str]:
         return [r.strip() for r in self.auth_required_role.split(",") if r.strip()]
+
+    @property
+    def user_profile_enabled(self) -> bool:
+        return bool(self.user_api_base_url.strip() and self.user_api_key.get_secret_value().strip())
 
     @model_validator(mode="after")
     def _auth_setup(self) -> "Settings":
@@ -107,6 +121,11 @@ LLM_RETRIES = 2        # retries after the first attempt (up to 3 attempts in to
 # ---------- Chat history ----------
 HISTORY_TURNS = settings.history_turns
 HISTORY_TTL = settings.history_ttl_seconds
+
+# ---------- User profile ----------
+PROFILE_TTL = settings.user_profile_ttl_seconds
+PROFILE_FAIL_TTL = settings.user_profile_fail_ttl_seconds
+PROFILE_TIMEOUT = settings.user_profile_timeout_seconds
 
 # Number of previous sessions shown in the "Previous sessions" list.
 # Display size only, not a cap: users can still create any number of sessions.

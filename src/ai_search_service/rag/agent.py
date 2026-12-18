@@ -11,9 +11,10 @@ from fastapi import HTTPException
 from google.genai import types
 
 from ai_search_service.core.config import GEMINI_MODEL, LLM_RETRIES, MAX_SEARCHES
+from ai_search_service.rag.detection.name_request import asks_for_name
 from ai_search_service.rag.genai_client import genai_client
 from ai_search_service.rag.links import enforce_links, linkify_urls
-from ai_search_service.rag.prompts import AGENT_SYSTEM_PROMPT, AGENT_USER_PROMPT, fill
+from ai_search_service.rag.prompts import AGENT_SYSTEM_PROMPT, AGENT_USER_PROMPT, fill, format_profile
 from ai_search_service.rag.tools import SearchState, make_search_tool
 from ai_search_service.storage.session_store import format_history
 
@@ -39,14 +40,16 @@ def parse_reply(text: str) -> tuple[str, bool]:
         return text.strip(), False
 
 
-def _contents(history: list[dict], query: str) -> list[types.Content]:
+def _contents(history: list[dict], query: str, profile: dict | None = None) -> list[types.Content]:
     """ONE user turn built from AGENT_USER_PROMPT: the last Q&A turns (Redis, "(none)" for a new session)
-    + the latest message. The model reads the history from this text, not from separate chat turns."""
-    prompt = fill(AGENT_USER_PROMPT, history=format_history(history) or "(none)", query=query)
+    + the user's profile (Redis, "(not available)" when there is none) + the latest message. The model reads
+    both from this text, not from separate chat turns or a tool. The name is only included when the message asks for it."""
+    prompt = fill(AGENT_USER_PROMPT, history=format_history(history) or "(none)",
+                  profile=format_profile(profile, include_name=asks_for_name(query)), query=query)
     return [types.Content(role="user", parts=[types.Part(text=prompt)])]
 
 
-async def run_agent(history: list[dict], query: str, t) -> tuple[str, SearchState]:
+async def run_agent(history: list[dict], query: str, t, profile: dict | None = None) -> tuple[str, SearchState]:
     """Returns the final answer and the SearchState (docs, queries, filters, call count) of this request."""
     last: Exception | None = None
     for attempt in range(1, LLM_RETRIES + 2):
@@ -61,7 +64,7 @@ async def run_agent(history: list[dict], query: str, t) -> tuple[str, SearchStat
                 maximum_remote_calls=MAX_SEARCHES + 2))
         try:
             resp = await genai_client.aio.models.generate_content(
-                model=GEMINI_MODEL, contents=_contents(history, query), config=config)
+                model=GEMINI_MODEL, contents=_contents(history, query, profile), config=config)
             break
         except Exception as exc:
             last = exc

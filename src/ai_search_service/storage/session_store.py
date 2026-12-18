@@ -1,4 +1,4 @@
-"""Redis chat history. The only module that talks to Redis.
+"""Redis chat history, and the shared Redis connection (`rds`). User profiles are cached in profile_store.py.
 
 Every `user_id` argument here is the HMAC hash of the real user id (AuthenticatedUser.user_hash), never the
 raw UUID, so nothing in Redis can be traced back to an iGOT user.

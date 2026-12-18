@@ -68,3 +68,22 @@ answers. Old turns carry no `retrieved_chunks`.
 
 `retrieved_chunks` (each has `Name`, `ArtifactUrl`, ...) is for debugging and does not need to be shown to
 users. Do not build the course links from it. Use the Markdown in `answer`.
+
+## 6. Warm-up call when the chat opens
+
+The chatbot can answer questions about the user's own details (designation, department, ...) and suggest
+courses for them. The details come from the iGOT user API and are cached by the server. To make sure they are
+ready before the first question, call this **once, as soon as the chat window opens**:
+
+```
+POST /profile/warm
+x-authenticated-user-token: <the same token sent to /chat>
+(no body)
+```
+
+- It answers `202 {"status": "warming"}` within a few milliseconds and loads the details in the background.
+- **Do not wait for it and ignore any failure.** The chat works without it; the first question just may take a
+  little longer if it needs the user's details and they are not loaded yet.
+- Calling it again is safe and cheap (the user API is called at most about once per hour per user), so it can
+  also be called when the tab regains focus after a long time.
+- [chat.html](chat.html) shows it in three lines (`warmProfile`).

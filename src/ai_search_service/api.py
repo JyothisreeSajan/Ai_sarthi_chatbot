@@ -19,6 +19,8 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from ai_search_service import profile_service
+from ai_search_service.clients import user_api
 from ai_search_service.events import producer
 from ai_search_service.rag import retrieval
 from ai_search_service.storage import session_store
@@ -39,6 +41,7 @@ async def lifespan(_: FastAPI):
     await producer.start_producer()
     yield
     await producer.stop_producer()
+    await user_api.close()
 
 
 app = FastAPI(title="Search Service", lifespan=lifespan)
@@ -142,7 +145,7 @@ async def chat(req: ChatRequest, background: BackgroundTasks,
                user: AuthenticatedUser = Depends(get_current_user)):
     t = Timings(req, user.user_hash)
     try:
-        resp = await _chat(req, t)
+        resp = await _chat(req, t, user)
         # one Kafka event per response, sent after the answer has gone out (never delays or fails the chat)
         background.add_task(producer.publish_response, user.user_hash, resp.model_dump())
         return resp
@@ -150,7 +153,12 @@ async def chat(req: ChatRequest, background: BackgroundTasks,
         t.log()  # always logged, including fast paths and errors
 
 
-async def _chat(req: ChatRequest, t: Timings):
+async def _chat(req: ChatRequest, t: Timings, user: AuthenticatedUser | None = None):
+    # Start loading the user's profile now (Redis, or one user-API call), so it runs alongside the cheap checks
+    # below. user is None only in the offline evaluation (tests/test_rag_eval.py): no profile then.
+    with t.step("profile_lookup"):
+        profile_pending = await profile_service.ensure(user) if user else None
+
     with t.step("intent"):
         intent = detect_intent(req.query)
     t.info["intent"] = intent.value
@@ -178,10 +186,16 @@ async def _chat(req: ChatRequest, t: Timings):
             history = await session_store.load_history(req.session_id)
     t.info["history_msgs"] = len(history)
 
+    # The profile goes into the prompt like the history. Instant on a Redis hit; on a miss wait for the running
+    # fetch, at most PROFILE_TIMEOUT. None = not available (the prompt then says so).
+    with t.step("profile_wait"):
+        profile = await profile_service.wait(profile_pending)
+    t.info["profile"] = "cache" if isinstance(profile_pending, dict) else "fetched" if profile is not None else "none"
+
     # One Gemini call: the model decides whether to call search_courses (embed + Qdrant run inside the
     # tool, timed as dense_embed / sparse_embed / qdrant) and writes the answer.
     with t.step("agent"):
-        answer, state = await run_agent(history, req.query, t)
+        answer, state = await run_agent(history, req.query, t, profile)
 
     t.info["search_flag"] = state.search_flag
     t.info["filters"] = state.filters_applied
@@ -214,6 +228,15 @@ async def _chat(req: ChatRequest, t: Timings):
                   rewritten_query=search_query if search_query != req.query else None,
                   metadata_filters=_filters_to_list(state.filters_applied),
                   tool_calls={"search_courses": state.calls})
+
+
+@app.post("/profile/warm", status_code=202)
+async def warm_profile(user: AuthenticatedUser = Depends(get_current_user)):
+    """The frontend calls this when the chat opens (no body, same auth header as /chat). It starts loading the
+    user's profile into Redis and returns at once, so the first question does not wait for the user API.
+    Safe to call again: the user API is called at most once per cache lifetime per user."""
+    await profile_service.ensure(user)
+    return {"status": "warming"}
 
 
 @app.get("/ui", include_in_schema=False)
