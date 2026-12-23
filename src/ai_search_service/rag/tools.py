@@ -77,7 +77,9 @@ def make_search_tool(t, state: SearchState, max_searches: int = MAX_SEARCHES):
 
         Args:
             query: Standalone search query. Resolve follow-ups from the conversation
-                (e.g. 'and its modules?' -> 'modules of the Python course'). Never empty.
+                (e.g. 'and its modules?' -> 'modules of the Python course'), keep what the user asked, and for
+                'me' or 'my' use their profile details (e.g. 'courses related to me' -> 'courses related to
+                the designation <designation> in the Department of <department>'). Never empty.
             contentType: One of {types}. Only set if the user's latest message explicitly asks for a type.
         """
         query = (query or "").strip()
